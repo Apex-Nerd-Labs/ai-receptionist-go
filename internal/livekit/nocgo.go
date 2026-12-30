@@ -3,6 +3,8 @@
 package livekit
 
 import (
+	"log/slog"
+
 	"context"
 	"errors"
 
@@ -15,6 +17,7 @@ var ErrNoCGO = errors.New("LiveKit audio requires a cgo build with libopus; rebu
 // RoomTransport stub for non-cgo builds.
 type RoomTransport struct {
 	URL, Token, RoomName, APIKey, APISecret string
+	Logger                                  *slog.Logger
 }
 
 func (t *RoomTransport) Connect(context.Context) error          { return ErrNoCGO }
