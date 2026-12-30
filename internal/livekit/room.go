@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"regexp"
 	"sync"
+	"time"
 
 	mediasdk "github.com/livekit/media-sdk"
 	"github.com/livekit/protocol/livekit"
@@ -43,6 +44,7 @@ type RoomTransport struct {
 	phone    string
 	identity string
 	track    *media.PCMRemoteTrack
+	pq       *telephony.PlayQueue
 }
 
 var (
@@ -213,13 +215,28 @@ func (t *RoomTransport) Play(pcm []byte) error {
 	for i := range s {
 		s[i] = int16(binary.LittleEndian.Uint16(pcm[i*2:]))
 	}
-	return t.local.WriteSample(s)
+	err := t.local.WriteSample(s)
+	t.playQ().Add(len(pcm) / 2 * 2)
+	return err
 }
+
+func (t *RoomTransport) playQ() *telephony.PlayQueue {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.pq == nil {
+		t.pq = telephony.NewPlayQueue(sampleRate * 2)
+	}
+	return t.pq
+}
+
+// QueuedDuration estimates agent audio queued but not yet played.
+func (t *RoomTransport) QueuedDuration() time.Duration { return t.playQ().Remaining() }
 
 func (t *RoomTransport) ClearPlayback() {
 	if t.local != nil {
 		t.local.ClearQueue()
 	}
+	t.playQ().Clear()
 }
 
 func (t *RoomTransport) WaitPlayout(ctx context.Context) {

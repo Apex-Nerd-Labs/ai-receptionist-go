@@ -41,6 +41,7 @@ Usage:
   aireceptionist retention sweep [--dry-run] [--business NAME]
   aireceptionist messages list-failures [--business NAME]
   aireceptionist model-check [--business NAME]
+  aireceptionist booking setup BUSINESS [--no-browser]  Google Calendar OAuth consent (writes secrets/BUSINESS/google-calendar-oauth.json)
   aireceptionist tools                              List the function tools for each business
 
 Environment: see .env.example. A .env file in the working directory is loaded
@@ -170,6 +171,8 @@ func main() {
 		code = cmdMessages(os.Args[2:])
 	case "model-check":
 		code = cmdModelCheck(os.Args[2:])
+	case "booking":
+		code = cmdBooking(os.Args[2:])
 	case "tools":
 		code = cmdTools(os.Args[2:])
 	case "-h", "--help", "help":
@@ -352,17 +355,17 @@ func cmdServe(args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	w := &livekit.Worker{URL: url, APIKey: key, APISecret: secret, AgentName: agentName, Logger: log}
-	w.Handle = func(ctx context.Context, job livekit.Job) {
+	w.Handle = func(ctx context.Context, job livekit.Job) error {
 		cfg, path, err := selectConfig(*dir, job.Metadata)
 		if err != nil {
 			log.Error("config load failed", "err", err)
-			return
+			return err
 		}
 		log.Info("handling call", "job", job.ID, "config", path)
 		rt := &livekit.RoomTransport{URL: job.URL, Token: job.Token, RoomName: job.RoomName, APIKey: key, APISecret: secret, Logger: log}
 		if err := rt.Connect(ctx); err != nil {
 			log.Error("room connect failed", "err", err)
-			return
+			return err
 		}
 		defer rt.Close()
 		var sender email.Sender
@@ -405,9 +408,11 @@ func cmdServe(args []string) int {
 			}
 		}
 		call := session.New(deps, job.ID)
-		if err := call.Run(ctx); err != nil {
+		if err := call.Run(ctx); err != nil && ctx.Err() == nil {
 			log.Error("call ended with error", "err", err)
+			return err
 		}
+		return nil
 	}
 	log.Info("starting LiveKit agent worker", "agent_name", agentName)
 	_ = w.Run(ctx)

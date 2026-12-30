@@ -53,7 +53,18 @@ Daily model check (schedule with cron or a timer):
 ./bin/aireceptionist model-check [--business NAME]
 ```
 
-Google Calendar: service-account JSON and stored OAuth refresh-token files are supported. The interactive OAuth consent flow (`booking setup`) is not ported; create the token file with upstream's tool or another OAuth client.
+Google Calendar: service-account JSON and stored OAuth refresh-token files are supported. To create an OAuth token, save a Desktop-app OAuth client JSON as `secrets/<business>/google-calendar-oauth-client.json` and run `./bin/aireceptionist booking setup <business>` (add `--no-browser` to only print the URL). It writes `secrets/<business>/google-calendar-oauth.json` with mode 0600.
+
+## LiveKit integration test (optional)
+
+Needs a local dev server (release binary from github.com/livekit/livekit):
+
+```bash
+livekit-server --dev --bind 127.0.0.1 &
+LIVEKIT_INTEGRATION=1 go test -tags integration ./internal/livekit -run Integration -v
+```
+
+It uses only the server's built-in dev credentials and checks registration, explicit dispatch, room join, audio both ways, DTMF, caller disconnect and hangup/room deletion.
 
 ## Development
 

@@ -58,7 +58,8 @@ type Event struct {
 	Name      string
 	Arguments string
 	Err       error
-	ToolCalls int // for response_done: number of tool calls in the response
+	ToolCalls int    // for response_done: number of tool calls in the response
+	ItemID    string // for audio events: the assistant message item the audio belongs to
 }
 
 // Session is a live model session.
@@ -71,7 +72,9 @@ type Session interface {
 	CreateResponse(ctx context.Context) error
 	// CancelResponse cancels the in-flight response.
 	CancelResponse(ctx context.Context) error
-	// Truncate cuts unplayed audio of an item (barge-in).
+	// Truncate cuts unplayed audio of an assistant item (barge-in), so the
+	// model's context only contains what the caller actually heard.
+	Truncate(ctx context.Context, itemID string, audioEndMs int) error
 	Events() <-chan Event
 	Close() error
 }
@@ -118,7 +121,7 @@ func SessionUpdate(cfg SessionConfig) map[string]any {
 			"input": map[string]any{
 				"format":         map[string]any{"type": "audio/pcm", "rate": 24000},
 				"turn_detection": map[string]any{"type": "server_vad"},
-				"transcription":  map[string]any{"model": "gpt-4o-mini-transcribe"},
+				"transcription":  map[string]any{"model": "gpt-live-transcribe"},
 			},
 			"output": map[string]any{
 				"format": map[string]any{"type": "audio/pcm", "rate": 24000},
@@ -203,7 +206,7 @@ func (s *oaSession) readLoop(ctx context.Context) {
 		switch str("type") {
 		case "response.output_audio.delta", "response.audio.delta":
 			pcm, _ := base64.StdEncoding.DecodeString(str("delta"))
-			s.emit(ctx, Event{Type: EventAudio, Audio: pcm})
+			s.emit(ctx, Event{Type: EventAudio, Audio: pcm, ItemID: str("item_id")})
 		case "response.output_audio.done", "response.audio.done":
 			s.emit(ctx, Event{Type: EventAudioDone})
 		case "response.output_audio_transcript.done", "response.audio_transcript.done":
@@ -266,6 +269,17 @@ func (s *oaSession) CreateResponse(ctx context.Context) error {
 
 func (s *oaSession) CancelResponse(ctx context.Context) error {
 	return s.send(ctx, map[string]any{"type": "response.cancel"})
+}
+
+// Truncate implements Session.
+func (s *oaSession) Truncate(ctx context.Context, itemID string, audioEndMs int) error {
+	if itemID == "" {
+		return nil
+	}
+	if audioEndMs < 0 {
+		audioEndMs = 0
+	}
+	return s.send(ctx, map[string]any{"type": "conversation.item.truncate", "item_id": itemID, "content_index": 0, "audio_end_ms": audioEndMs})
 }
 
 func (s *oaSession) Events() <-chan Event { return s.events }

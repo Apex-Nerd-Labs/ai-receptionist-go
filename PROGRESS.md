@@ -1,6 +1,6 @@
 # Progress
 
-Status: **done** (definition of done in PLAN.md met, with the documented exceptions in PARITY.md).
+Status: **done**, including the second verification loop (2026-12-30).
 
 ## Done
 
@@ -30,3 +30,12 @@ Status: **done** (definition of done in PLAN.md met, with the documented excepti
 ## Resume notes
 
 Nothing left for the definition of done. Optional follow-ups: compare against any local-only artimus changes; run a real test call once LiveKit/OpenAI credentials are supplied.
+
+## Second verification loop (2026-12-30)
+
+- Real `livekit-server --dev` v1.14.1 run locally; opt-in integration test `internal/livekit/integration_test.go` passes (register, explicit dispatch, agent join, audio both ways, DTMF, caller disconnect, hangup/room deletion, job lifetime). Server stopped afterwards.
+- Worker robustness fixed: jobs independent of control socket, termination cancels jobs, status success/failed/cancelled, backoff reset, go-away handling, shutdown drain. Tests in `worker_robust_test.go`.
+- Realtime client checked against current GA docs: barge-in truncation wired (`conversation.item.truncate`), audio `item_id` captured, transcription model changed to `gpt-live-transcribe`. Sample rates are 24 kHz on both sides; LiveKit paces playback in frames.
+- `booking setup` ported and tested against fake endpoints.
+- DECISIONS #1 fork name corrected to `Apex-Nerd-Labs/AIReceptionist`; fork has only `main`.
+- artimus still offline on retry; local-only changes there remain unchecked.

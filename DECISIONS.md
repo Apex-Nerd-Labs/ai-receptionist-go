@@ -2,7 +2,7 @@
 
 | # | Decision | Why |
 |---|---|---|
-| 1 | Source is the public GitHub fork `christianjbrown/AIReceptionist` at `af66c9f`, which matches upstream `kirklandsig/AIReceptionist` main. | artimus was offline on every attempt, so local-only changes on artimus could not be checked. |
+| 1 | Source is the public GitHub fork `Apex-Nerd-Labs/AIReceptionist` at `af66c9f`, which matches upstream `kirklandsig/AIReceptionist` main. | artimus was offline on every attempt, so local-only changes on artimus could not be checked. The fork has only `main` (rechecked 2026-12-30 via `git ls-remote` and the GitHub branches API); `christianjbrown/AIReceptionist` does not exist. |
 | 2 | License stays AGPL-3.0; `LICENSE` copied, `NOTICE` names upstream and commit. | A port is a derivative work of AGPL code. |
 | 3 | `original/` is gitignored and kept read-only on disk. | Keeps the copied upstream out of this repo's history. |
 | 4 | Keep LiveKit as the telephony layer and the upstream YAML schema unchanged. | Drop-in compatibility with existing configs and SIP setup. |
@@ -12,4 +12,9 @@
 | 8 | Silence hangup: the Go port has no LiveKit `user_state`, so "away" is derived locally. After `away_seconds` without caller speech (speech_started, final caller transcript or keypad input), the grace timer starts; caller activity cancels it. The absolute-silence fallback is unchanged. | Matches upstream's away + grace semantics (default 15 s + 30 s). |
 | 9 | Realtime error recovery ported: recoverable errors (rate_limit, response failed, server_error, active response) trigger "One moment." plus a new response, bursts collapse, max 3 per call. A closed model connection finalizes and hangs up. | Inventory feature 20. |
 | 10 | Demo mode sets placeholder values only for unset `${VAR}` references in example configs and uses in-memory email and a mock calendar. | Runs offline without reading any real secret. |
-| 11 | Not ported: interactive Google OAuth consent (`booking setup`), deprecated Codex OAuth voice auth, LiveKit BVC noise cancellation, Windows PowerShell scripts, dev worker watchdog. | See PARITY.md. |
+| 11 | Not ported: deprecated Codex OAuth voice auth, LiveKit BVC noise cancellation, Windows PowerShell scripts, dev worker watchdog. | See PARITY.md. |
+| 12 | Jobs run on the worker's lifetime context, not the control websocket context. Termination requests cancel the job; status is reported as success, failed (handler error) or cancelled; backoff resets after a successful registration; `go away` reconnects without touching jobs; shutdown drains running jobs (30 s). | A control-socket blip must not drop live calls, and the server should see real job outcomes. |
+| 13 | Barge-in truncation: on `input_audio_buffer.speech_started`, if the current assistant item still has unplayed audio, send `conversation.item.truncate` with the estimated played milliseconds. Unplayed audio is estimated by a real-time playback queue model (PCM16 24 kHz mono), because the SDK track does not expose its queue length. | Matches the OpenAI WebSocket interruption guidance and the LiveKit OpenAI plugin. |
+| 14 | Input transcription model set to `gpt-live-transcribe` with explicit `server_vad`. | Current GA docs list `gpt-live-transcribe`, `gpt-transcribe` and `gpt-realtime-whisper`; `gpt-4o-mini-transcribe` is no longer listed. |
+| 15 | `booking setup` ported as a loopback OAuth flow with PKCE and state check, writing the same authorized-user token file (0600) as upstream. | Can be tested against fake endpoints; no real account needed for tests. |
+| 16 | LiveKit integration test is opt-in: `//go:build integration` plus `LIVEKIT_INTEGRATION=1`, against `livekit-server --dev` on 127.0.0.1 with built-in dev credentials. | Keeps the default test run offline. |

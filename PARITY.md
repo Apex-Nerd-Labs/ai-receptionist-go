@@ -4,7 +4,7 @@ Status: **ported** = implemented and covered by automated tests or the demo smok
 
 | # | Original feature | Go implementation | Status |
 |---|---|---|---|
-| 1 | Speech-to-speech via OpenAI Realtime | `internal/realtime` GA websocket client (session.update, audio in/out, transcripts, tool calls, speak, cancel). Tested against a fake websocket server. | ported (not exercised against real OpenAI) |
+| 1 | Speech-to-speech via OpenAI Realtime (incl. barge-in truncation) | `internal/realtime` GA websocket client (session.update, audio in/out, transcripts, tool calls, speak, cancel, truncate on barge-in). Tested against a fake websocket server. | ported (not exercised against real OpenAI) |
 | 2 | Inbound SIP calls through LiveKit | `internal/livekit`: worker protocol registration/availability/assignment, room join, PCM bridge, caller phone from SIP attributes. Worker tested against a fake websocket server. | ported (not exercised against a real LiveKit server) |
 | 3 | FAQ lookup, case-insensitive substring both ways | `internal/tools`, `lookup_faq` | ported |
 | 4 | Transfers by routing name, SIP REFER, `sip.transfer_uri_template` | `transfer_call`, `RoomTransport.Transfer` (TransferSIPParticipant). Tested against a fake Twirp server. | ported |
@@ -27,9 +27,13 @@ Status: **ported** = implemented and covered by automated tests or the demo smok
 | - | Business YAML compatibility, `${VAR}` interpolation | `internal/config`; both example YAMLs load | ported |
 | - | `.env` loading | CLI dotenv loader | ported |
 | - | Mock/demo mode | `aireceptionist demo` (new in Go port) | added |
-| - | `booking setup` interactive Google OAuth | not ported; stored token files are read | not ported (needs browser and Google account) |
+| - | `booking setup` interactive Google OAuth | `aireceptionist booking setup <business>`: loopback redirect, PKCE, state check, token file 0600; tested against fake redirect and token endpoints | ported |
 | - | `voice setup` Codex OAuth | not ported | not ported (deprecated upstream, broken since 2026-06-03) |
 | - | LiveKit BVC noise cancellation | not reproduced | not ported (proprietary LiveKit plugin) |
 | - | Windows PowerShell restart/status scripts, dev worker generation watchdog | not ported | out of scope (developer convenience) |
 
 Not verified: real phone calls, real audio quality, and real OpenAI, Google, Resend, SMTP, LiveKit or S3 calls. No keys were used.
+
+## Real-server verification (2026-12-30)
+
+`internal/livekit/integration_test.go` runs against a real `livekit-server --dev` v1.14.1 on localhost and passes: worker registers, an explicit dispatch for the agent name is assigned, the agent joins as an AGENT participant, caller and agent audio flow in both directions, a DTMF data packet reaches the agent, caller disconnect ends the call, hangup/room deletion removes the room, and the job stays active until the handler returns.

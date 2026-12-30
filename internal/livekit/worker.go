@@ -30,11 +30,20 @@ type Worker struct {
 	APISecret string
 	AgentName string
 	Logger    *slog.Logger
-	// Handle runs a job. It is called in its own goroutine.
-	Handle func(ctx context.Context, job Job)
+	// Handle runs a job. It is called in its own goroutine with a context that
+	// lives as long as the worker (Run's ctx) or until the server terminates the
+	// job, so a drop of the control websocket does not end live calls.
+	Handle func(ctx context.Context, job Job) error
+	// DrainTimeout is how long Run waits for running jobs after ctx is cancelled
+	// (default 30s).
+	DrainTimeout time.Duration
 
-	conn *websocket.Conn
-	wmu  sync.Mutex
+	mu      sync.Mutex
+	conn    *websocket.Conn
+	wmu     sync.Mutex
+	jobs    map[string]context.CancelFunc
+	jobsWG  sync.WaitGroup
+	backoff time.Duration
 }
 
 func wsURL(u string) string {
@@ -55,56 +64,147 @@ func (w *Worker) log() *slog.Logger {
 	return slog.Default()
 }
 
-func (w *Worker) send(ctx context.Context, m *livekit.WorkerMessage) error {
+// send writes to the current control connection, if any. Job status updates
+// after a reconnect go to the new connection; if none is open they are dropped.
+func (w *Worker) send(_ context.Context, m *livekit.WorkerMessage) error {
 	b, err := proto.Marshal(m)
 	if err != nil {
 		return err
 	}
+	w.mu.Lock()
+	conn := w.conn
+	w.mu.Unlock()
+	if conn == nil {
+		return fmt.Errorf("worker control connection not open")
+	}
 	w.wmu.Lock()
 	defer w.wmu.Unlock()
-	return w.conn.Write(ctx, websocket.MessageBinary, b)
+	wctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return conn.Write(wctx, websocket.MessageBinary, b)
+}
+
+// ActiveJobs returns the number of jobs currently running.
+func (w *Worker) ActiveJobs() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return len(w.jobs)
 }
 
 // Run connects and serves jobs until ctx is cancelled, reconnecting on errors.
+// Running jobs are not tied to the control connection. After ctx is cancelled,
+// Run waits for running jobs to finish (DrainTimeout).
 func (w *Worker) Run(ctx context.Context) error {
+	w.mu.Lock()
+	if w.jobs == nil {
+		w.jobs = map[string]context.CancelFunc{}
+	}
+	w.mu.Unlock()
 	backoff := time.Second
 	for ctx.Err() == nil {
-		err := w.runOnce(ctx)
+		registered, err := w.runOnce(ctx)
 		if ctx.Err() != nil {
-			return nil
+			break
+		}
+		if registered {
+			backoff = time.Second // a healthy connection resets the backoff
 		}
 		w.log().Warn("livekit worker disconnected; reconnecting", "err", err, "in", backoff)
 		select {
 		case <-ctx.Done():
-			return nil
 		case <-time.After(backoff):
 		}
 		if backoff < 30*time.Second {
 			backoff *= 2
 		}
 	}
+	drain := w.DrainTimeout
+	if drain <= 0 {
+		drain = 30 * time.Second
+	}
+	done := make(chan struct{})
+	go func() { w.jobsWG.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(drain):
+		w.log().Warn("drain timeout; cancelling running jobs", "jobs", w.ActiveJobs())
+		w.mu.Lock()
+		for _, cancel := range w.jobs {
+			cancel()
+		}
+		w.mu.Unlock()
+		<-done
+	}
 	return nil
 }
 
-func (w *Worker) runOnce(ctx context.Context) error {
+func (w *Worker) startJob(ctx context.Context, j Job) {
+	jctx, cancel := context.WithCancel(ctx)
+	w.mu.Lock()
+	w.jobs[j.ID] = cancel
+	w.mu.Unlock()
+	w.jobsWG.Add(1)
+	go func() {
+		defer w.jobsWG.Done()
+		status := livekit.JobStatus_JS_SUCCESS
+		errText := ""
+		if w.Handle != nil {
+			if err := w.Handle(jctx, j); err != nil {
+				status = livekit.JobStatus_JS_FAILED
+				errText = err.Error()
+				w.log().Error("job failed", "job_id", j.ID, "err", err)
+			}
+		}
+		if jctx.Err() != nil && status == livekit.JobStatus_JS_SUCCESS {
+			status = livekit.JobStatus_JS_CANCELLED
+		}
+		cancel()
+		w.mu.Lock()
+		delete(w.jobs, j.ID)
+		w.mu.Unlock()
+		_ = w.send(context.Background(), &livekit.WorkerMessage{Message: &livekit.WorkerMessage_UpdateJob{UpdateJob: &livekit.UpdateJobStatus{
+			JobId: j.ID, Status: status, Error: errText,
+		}}})
+	}()
+}
+
+func (w *Worker) terminateJob(id string) {
+	w.mu.Lock()
+	cancel := w.jobs[id]
+	w.mu.Unlock()
+	if cancel != nil {
+		w.log().Info("job termination requested", "job_id", id)
+		cancel()
+	}
+}
+
+func (w *Worker) runOnce(ctx context.Context) (registered bool, err error) {
 	tok, err := WorkerToken(w.APIKey, w.APISecret)
 	if err != nil {
-		return err
+		return false, err
 	}
 	conn, _, err := websocket.Dial(ctx, wsURL(w.URL), &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + tok}}})
 	if err != nil {
-		return fmt.Errorf("worker connect: %w", err)
+		return false, fmt.Errorf("worker connect: %w", err)
 	}
 	conn.SetReadLimit(8 << 20)
+	w.mu.Lock()
 	w.conn = conn
-	defer conn.Close(websocket.StatusNormalClosure, "")
+	w.mu.Unlock()
+	defer func() {
+		w.mu.Lock()
+		w.conn = nil
+		w.mu.Unlock()
+		conn.Close(websocket.StatusNormalClosure, "")
+	}()
+	// cctx ends when this control connection ends; jobs use ctx instead.
 	cctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	if err := w.send(cctx, &livekit.WorkerMessage{Message: &livekit.WorkerMessage_Register{Register: &livekit.RegisterWorkerRequest{
 		Type: livekit.JobType_JT_ROOM, AgentName: w.AgentName, Version: "aireceptionist-go",
 	}}}); err != nil {
-		return err
+		return false, err
 	}
 
 	go func() {
@@ -120,11 +220,10 @@ func (w *Worker) runOnce(ctx context.Context) error {
 		}
 	}()
 
-	pending := map[string]*livekit.Job{}
 	for {
 		_, data, err := conn.Read(cctx)
 		if err != nil {
-			return err
+			return registered, err
 		}
 		var msg livekit.ServerMessage
 		if err := proto.Unmarshal(data, &msg); err != nil {
@@ -132,10 +231,10 @@ func (w *Worker) runOnce(ctx context.Context) error {
 		}
 		switch m := msg.Message.(type) {
 		case *livekit.ServerMessage_Register:
+			registered = true
 			w.log().Info("registered worker", "worker_id", m.Register.GetWorkerId(), "agent_name", w.AgentName)
 		case *livekit.ServerMessage_Availability:
 			job := m.Availability.GetJob()
-			pending[job.GetId()] = job
 			_ = w.send(cctx, &livekit.WorkerMessage{Message: &livekit.WorkerMessage_Availability{Availability: &livekit.AvailabilityResponse{
 				JobId: job.GetId(), Available: true, ParticipantIdentity: "agent-" + job.GetId(), ParticipantName: "receptionist",
 			}}})
@@ -148,16 +247,12 @@ func (w *Worker) runOnce(ctx context.Context) error {
 			}
 			j := Job{ID: job.GetId(), RoomName: job.GetRoom().GetName(), Metadata: job.GetMetadata(), URL: url, Token: a.GetToken()}
 			w.log().Info("job assigned", "job_id", j.ID, "room", j.RoomName)
-			if w.Handle != nil {
-				go func() {
-					w.Handle(cctx, j)
-					_ = w.send(context.Background(), &livekit.WorkerMessage{Message: &livekit.WorkerMessage_UpdateJob{UpdateJob: &livekit.UpdateJobStatus{
-						JobId: j.ID, Status: livekit.JobStatus_JS_SUCCESS,
-					}}})
-				}()
-			}
+			w.startJob(ctx, j)
 		case *livekit.ServerMessage_Termination:
-			w.log().Info("job terminated", "job_id", m.Termination.GetJobId())
+			w.terminateJob(m.Termination.GetJobId())
+		case *livekit.ServerMessage_GoAway:
+			w.log().Info("server asked worker to reconnect (go away); running jobs continue")
+			return registered, nil
 		}
 	}
 }

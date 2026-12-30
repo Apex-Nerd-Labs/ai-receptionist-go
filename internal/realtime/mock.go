@@ -7,10 +7,11 @@ import (
 
 // Sent records something the session sent to the mock model.
 type Sent struct {
-	Kind   string // audio, tool_result, speak, create_response, cancel
-	Audio  []byte
-	CallID string
-	Text   string
+	Kind    string // audio, tool_result, speak, create_response, cancel
+	Audio   []byte
+	CallID  string
+	Text    string
+	AudioMs int // for truncate
 }
 
 // MockSession is a scriptable in-memory model session.
@@ -79,6 +80,13 @@ func (m *MockSession) CancelResponse(context.Context) error {
 	m.record(Sent{Kind: "cancel"})
 	return nil
 }
+
+// Truncate implements Session.
+func (m *MockSession) Truncate(_ context.Context, itemID string, audioEndMs int) error {
+	m.record(Sent{Kind: "truncate", CallID: itemID, AudioMs: audioEndMs})
+	return nil
+}
+
 func (m *MockSession) Events() <-chan Event { return m.events }
 func (m *MockSession) Close() error {
 	m.mu.Lock()

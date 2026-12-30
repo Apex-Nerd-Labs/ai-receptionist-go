@@ -55,7 +55,7 @@ func TestOpenAIRealtimeClient(t *testing.T) {
 			case "session.update":
 				send(map[string]any{"type": "input_audio_buffer.speech_started"})
 				send(map[string]any{"type": "conversation.item.input_audio_transcription.completed", "transcript": "hello"})
-				send(map[string]any{"type": "response.output_audio.delta", "delta": base64.StdEncoding.EncodeToString([]byte{1, 2, 3, 4})})
+				send(map[string]any{"type": "response.output_audio.delta", "item_id": "item_9", "delta": base64.StdEncoding.EncodeToString([]byte{1, 2, 3, 4})})
 				send(map[string]any{"type": "response.output_audio_transcript.done", "transcript": "Hi there"})
 				send(map[string]any{"type": "response.function_call_arguments.done", "call_id": "c1", "name": "lookup_faq", "arguments": "{}"})
 			}
@@ -98,6 +98,9 @@ func TestOpenAIRealtimeClient(t *testing.T) {
 			if len(e.Audio) != 4 {
 				t.Errorf("audio len %d", len(e.Audio))
 			}
+			if e.ItemID != "item_9" {
+				t.Errorf("audio item id %q", e.ItemID)
+			}
 		case EventToolCall:
 			if e.CallID != "c1" || e.Name != "lookup_faq" {
 				t.Errorf("tool call %+v", e)
@@ -125,6 +128,12 @@ func TestOpenAIRealtimeClient(t *testing.T) {
 	}
 	if m := <-got; m["type"] != "response.create" || !strings.Contains(string(mustJSON(m)), "Welcome") {
 		t.Errorf("speak: %v", m)
+	}
+	if err := s.Truncate(ctx, "item_9", 640); err != nil {
+		t.Fatal(err)
+	}
+	if m := <-got; m["type"] != "conversation.item.truncate" || m["item_id"] != "item_9" || m["audio_end_ms"] != float64(640) || m["content_index"] != float64(0) {
+		t.Errorf("truncate: %v", m)
 	}
 	if err := s.CancelResponse(ctx); err != nil {
 		t.Fatal(err)

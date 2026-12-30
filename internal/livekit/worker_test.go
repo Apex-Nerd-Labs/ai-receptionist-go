@@ -77,7 +77,7 @@ func TestWorkerRegistersAndReceivesJob(t *testing.T) {
 	var mu sync.Mutex
 	var jobs []Job
 	w := &Worker{URL: srv.URL, APIKey: "APIkey", APISecret: "secretsecretsecretsecretsecret12", AgentName: "receptionist",
-		Handle: func(ctx context.Context, j Job) { mu.Lock(); jobs = append(jobs, j); mu.Unlock() }}
+		Handle: func(ctx context.Context, j Job) error { mu.Lock(); jobs = append(jobs, j); mu.Unlock(); return nil }}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { _ = w.Run(ctx); close(done) }()

@@ -7,6 +7,7 @@ import (
 
 	"context"
 	"errors"
+	"time"
 
 	"github.com/apex-nerd-labs/aireceptionist/internal/telephony"
 )
@@ -28,6 +29,7 @@ func (t *RoomTransport) DTMFIn() <-chan telephony.DTMF          { return nil }
 func (t *RoomTransport) Play([]byte) error                      { return ErrNoCGO }
 func (t *RoomTransport) ClearPlayback()                         {}
 func (t *RoomTransport) WaitPlayout(context.Context)            {}
+func (t *RoomTransport) QueuedDuration() time.Duration          { return 0 }
 func (t *RoomTransport) Transfer(context.Context, string) error { return ErrNoCGO }
 func (t *RoomTransport) Hangup(context.Context) error           { return ErrNoCGO }
 func (t *RoomTransport) Close()                                 {}

@@ -71,11 +71,17 @@ type Call struct {
 	lastDigitAt time.Time
 	dtmfBusy    bool
 
-	away          bool
-	silenceTimer  *time.Timer
-	awayTimer     *time.Timer
-	recovering    bool
-	recoveries    int
+	away         bool
+	silenceTimer *time.Timer
+	awayTimer    *time.Timer
+	recovering   bool
+	recoveries   int
+
+	// barge-in truncation state
+	playItem      string                   // assistant item currently being played
+	itemBytes     map[string]int           // audio bytes received per item
+	itemQueued    map[string]time.Duration // unplayed audio queued ahead when the item started
+	itemStarted   map[string]time.Time     // when the item's first audio was queued
 	absoluteTimer *time.Timer
 	maxTimer      *time.Timer
 	unproductive  int
@@ -310,8 +316,10 @@ func (c *Call) cancelSilence() {
 func (c *Call) onModelEvent(ev realtime.Event) {
 	switch ev.Type {
 	case realtime.EventAudio:
+		c.notePlayedItem(ev.ItemID, len(ev.Audio))
 		_ = c.d.Transport.Play(ev.Audio)
 	case realtime.EventSpeechStarted:
+		c.truncateOnBargeIn()
 		c.d.Transport.ClearPlayback()
 		c.callerActive()
 	case realtime.EventUserTranscript:

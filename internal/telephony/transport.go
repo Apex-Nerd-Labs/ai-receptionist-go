@@ -5,6 +5,7 @@ package telephony
 import (
 	"context"
 	"sync"
+	"time"
 )
 
 // DTMF is a keypad press from a participant.
@@ -30,6 +31,8 @@ type Transport interface {
 	ClearPlayback()
 	// WaitPlayout blocks until queued audio has played.
 	WaitPlayout(ctx context.Context)
+	// QueuedDuration is how much queued agent audio has not been played yet.
+	QueuedDuration() time.Duration
 	// Transfer performs a SIP REFER of the caller to uri.
 	Transfer(ctx context.Context, uri string) error
 	// Hangup ends the call for everyone.
@@ -61,6 +64,7 @@ type MockTransport struct {
 	HungUp      bool
 	Cleared     int
 	TransferErr error
+	queue       *PlayQueue
 }
 
 // NewMockTransport creates a mock transport.
@@ -84,9 +88,24 @@ func (m *MockTransport) Disconnect() { m.once.Do(func() { close(m.done) }) }
 
 func (m *MockTransport) Play(pcm []byte) error {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.Played = append(m.Played, pcm...)
+	q := m.queue
+	m.mu.Unlock()
+	if q != nil {
+		q.Add(len(pcm))
+	}
 	return nil
+}
+
+// QueuedDuration estimates unplayed audio (PCM16 24 kHz mono).
+func (m *MockTransport) QueuedDuration() time.Duration {
+	m.mu.Lock()
+	if m.queue == nil {
+		m.queue = NewPlayQueue(48000)
+	}
+	q := m.queue
+	m.mu.Unlock()
+	return q.Remaining()
 }
 
 // PlayedBytes returns how much audio was played.
@@ -98,6 +117,10 @@ func (m *MockTransport) PlayedBytes() int {
 
 func (m *MockTransport) ClearPlayback() {
 	m.mu.Lock()
+	q := m.queue
+	if q != nil {
+		q.Clear()
+	}
 	m.Cleared++
 	m.mu.Unlock()
 }
