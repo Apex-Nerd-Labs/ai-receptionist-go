@@ -1,0 +1,12 @@
+original/
+.env
+.env.*
+!.env.example
+secrets/
+bin/
+messages/
+transcripts/
+recordings/
+runtime/
+intakes/
+*.db

@@ -1,0 +1,13 @@
+aireceptionist (Go)
+
+This program is a Go port of AIReceptionist
+(https://github.com/kirklandsig/AIReceptionist), originally written in Python
+by kirklandsig and contributors, at upstream commit
+af66c9f38d3e6e50bedaa320f65f9e1fc0bcd6e2 (version 0.3.0).
+
+It is a modified version: the code was rewritten in Go, and the example
+business configuration files under configs/businesses/ are copied from the
+upstream project.
+
+Licensed under the GNU Affero General Public License v3.0, the same license
+as the upstream project. See LICENSE.
