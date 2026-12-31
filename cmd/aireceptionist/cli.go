@@ -54,7 +54,7 @@ func newRootCmd() *cobra.Command {
 		},
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			// version must work even if the app config file is broken.
-			if cmd.Name() == "version" {
+			if cmd.Name() == "version" || cmd.Name() == "health" {
 				return nil
 			}
 			if err := loadAppConfig(g.configFile); err != nil {
@@ -76,7 +76,7 @@ func newRootCmd() *cobra.Command {
 
 	root.AddCommand(newServeCmd(), newDemoCmd(), newConfigCmd(), newToolsCmd(), newRetentionCmd(),
 		newMessagesCmd(), newModelCheckCmd(), newBookingCmd(), newStopCmd(), newStatusCmd(), newServiceCmd(),
-		newVersionCmd())
+		newVersionCmd(), newHealthCmd())
 	root.InitDefaultCompletionCmd()
 	return root
 }

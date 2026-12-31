@@ -50,6 +50,10 @@ LABEL org.opencontainers.image.source="https://github.com/Apex-Nerd-Labs/ai-rece
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${COMMIT}" \
       org.opencontainers.image.created="${DATE}"
+# Healthy while serve is registered with LiveKit: the worker refreshes
+# runtime/aireceptionist.health every 10 s, and "aireceptionist health" fails
+# when that file is missing or older than 45 s.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 CMD ["aireceptionist", "health"]
 # Mount business YAML files at /app/configs/businesses, .env or aireceptionist.yaml at /app,
 # and credentials at /app/secrets. Nothing secret is baked into the image.
 ENTRYPOINT ["aireceptionist"]
