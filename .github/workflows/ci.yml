@@ -87,7 +87,8 @@ jobs:
           rm -rf /tmp/snap && mkdir /tmp/snap && tar -xzf "$archive" -C /tmp/snap
           /tmp/snap/aireceptionist version
           go version -m /tmp/snap/aireceptionist | grep -q 'CGO_ENABLED=1'
-          /tmp/snap/aireceptionist demo
+          # The demo reads configs relative to the working directory; use the ones in the archive.
+          cd /tmp/snap && ./aireceptionist demo
 
   docker:
     name: Docker build
