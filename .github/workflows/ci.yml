@@ -158,7 +158,7 @@ jobs:
           # A tag in this temporary clone makes the script use its empty-array path.
           git tag v0.0.1
           /bin/bash scripts/release-build.sh darwin arm64
-          ./prebuilt/darwin_arm64/aireceptionist version > "$RUNNER_TEMP/version"
+          ./prebuilt/darwin_arm64/aireceptionist version > "$RUNNER_TEMP/version" 2>&1
           cat "$RUNNER_TEMP/version"
           grep 'aireceptionist 0.0.1' "$RUNNER_TEMP/version"
           go version -m prebuilt/darwin_arm64/aireceptionist > "$RUNNER_TEMP/buildinfo"
