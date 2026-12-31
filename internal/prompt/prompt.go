@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/apex-nerd-labs/aireceptionist/internal/config"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/config"
 )
 
 var languageNames = map[string]string{

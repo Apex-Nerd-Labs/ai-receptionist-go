@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/apex-nerd-labs/aireceptionist/internal/config"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/config"
 )
 
 // SweepDirectory deletes files under dir older than days. days <= 0 keeps all.

@@ -23,7 +23,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/apex-nerd-labs/aireceptionist/internal/config"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/config"
 )
 
 // Interval is a busy interval.

@@ -9,7 +9,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/apex-nerd-labs/aireceptionist/internal/telephony"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/telephony"
 )
 
 // ErrNoCGO is returned when the binary was built without cgo (Opus needs it).

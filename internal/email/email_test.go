@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/apex-nerd-labs/aireceptionist/internal/config"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/config"
 )
 
 // fakeSMTP is a minimal SMTP server that records one message.

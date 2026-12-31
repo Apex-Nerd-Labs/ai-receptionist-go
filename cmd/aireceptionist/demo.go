@@ -13,12 +13,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/apex-nerd-labs/aireceptionist/internal/booking"
-	"github.com/apex-nerd-labs/aireceptionist/internal/config"
-	"github.com/apex-nerd-labs/aireceptionist/internal/email"
-	"github.com/apex-nerd-labs/aireceptionist/internal/realtime"
-	"github.com/apex-nerd-labs/aireceptionist/internal/session"
-	"github.com/apex-nerd-labs/aireceptionist/internal/telephony"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/booking"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/config"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/email"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/realtime"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/session"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/telephony"
 )
 
 // step is one scripted action in a demo scenario.

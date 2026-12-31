@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/apex-nerd-labs/aireceptionist/internal/config"
-	"github.com/apex-nerd-labs/aireceptionist/internal/email"
-	"github.com/apex-nerd-labs/aireceptionist/internal/messaging"
-	"github.com/apex-nerd-labs/aireceptionist/internal/realtime"
-	"github.com/apex-nerd-labs/aireceptionist/internal/telephony"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/config"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/email"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/messaging"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/realtime"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/telephony"
 )
 
 type harness struct {

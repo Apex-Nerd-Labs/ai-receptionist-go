@@ -8,17 +8,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/apex-nerd-labs/aireceptionist/internal/booking"
-	"github.com/apex-nerd-labs/aireceptionist/internal/callmeta"
-	"github.com/apex-nerd-labs/aireceptionist/internal/config"
-	"github.com/apex-nerd-labs/aireceptionist/internal/dtmf"
-	"github.com/apex-nerd-labs/aireceptionist/internal/email"
-	"github.com/apex-nerd-labs/aireceptionist/internal/emailtpl"
-	"github.com/apex-nerd-labs/aireceptionist/internal/intakes"
-	"github.com/apex-nerd-labs/aireceptionist/internal/messaging"
-	"github.com/apex-nerd-labs/aireceptionist/internal/realtime"
-	"github.com/apex-nerd-labs/aireceptionist/internal/tools"
-	"github.com/apex-nerd-labs/aireceptionist/internal/transcript"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/booking"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/callmeta"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/config"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/dtmf"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/email"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/emailtpl"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/intakes"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/messaging"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/realtime"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/tools"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/transcript"
 )
 
 func obj(props map[string]any, required ...string) map[string]any {

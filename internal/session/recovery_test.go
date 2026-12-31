@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/apex-nerd-labs/aireceptionist/internal/realtime"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/realtime"
 )
 
 func countSent(m *realtime.MockSession, kind string) int {
