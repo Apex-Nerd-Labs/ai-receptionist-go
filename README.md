@@ -50,6 +50,7 @@ Other offline commands:
 ```bash
 go build -o bin/aireceptionist ./cmd/aireceptionist
 ./bin/aireceptionist serve
+```
 
 ### Background mode
 
@@ -84,7 +85,29 @@ App settings (not business YAML files) are resolved in this order, highest first
 | Agent name | | `RECEPTIONIST_AGENT_NAME` | `agent_name` | `receptionist` |
 
 Business YAML files keep their own loader, `${VAR}` expansion and validation. Business selection is unchanged: job metadata `config`, then `RECEPTIONIST_CONFIG`, then the first YAML alphabetically. A `receptionist_config` in the app config file only applies when `RECEPTIONIST_CONFIG` is not set in the environment or `.env`. Do not put secrets in a committed app config file; no command prints setting values.
+
+### Service install (optional)
+
+To start the server automatically and restart it after a failure, install an optional service. Use only one of this and `serve --detach` at a time.
+
+```bash
+./bin/aireceptionist service install --dry-run   # show the file and target path; writes nothing
+./bin/aireceptionist service install             # write the file and print the command to load it
+./bin/aireceptionist service install --now       # write the file, then load and start it
+./bin/aireceptionist service status
+./bin/aireceptionist service uninstall           # --dry-run shows what would be removed
 ```
+
+Run these commands from the directory the server normally runs in. The service runs `serve` in the foreground under the service manager, with absolute paths to the binary and working directory. Pass `--config` and `--config-dir` to `service install` to pass them through; an existing `./aireceptionist.yaml` is passed through automatically. Use `--working-dir` to choose another working directory and `--log-file` to choose the log file. Keep the binary where it is, or re-run `service install` after moving it.
+
+- **macOS:** writes a LaunchAgent to `~/Library/LaunchAgents/com.apexnerdlabs.aireceptionist.plist` with `RunAtLoad` and `KeepAlive`. Change the label with `--label`. Load it with `launchctl bootstrap gui/$UID ~/Library/LaunchAgents/com.apexnerdlabs.aireceptionist.plist`.
+- **Linux:** writes a systemd user unit to `~/.config/systemd/user/aireceptionist.service` with `Restart=on-failure`. To keep a user service running when you are not logged in, run `loginctl enable-linger $USER`. Use `--system` as root to write `/etc/systemd/system/aireceptionist.service`; add `--user NAME` to run that system service as a non-root user. Both write logs to the configured log file.
+- **Windows:** not supported.
+
+The service file contains only paths, never credentials or copied environment variables. Store credentials in `.env` in the working directory or in the app config file. On Linux the unit also references the working directory's `.env` with an optional `EnvironmentFile=-...` line; `--env-file` selects a different file.
+
+Generated files carry a marker comment. `service install` refuses to overwrite an unmarked file unless you pass `--force`, and `service uninstall` removes only marked files. Uninstalling keeps the log file.
+
 
 Daily model check (schedule with cron or a timer):
 
