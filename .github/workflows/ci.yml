@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GORELEASER_VERSION: v2.20.7
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install audio libraries (cgo)
+        run: sudo apt-get update && sudo apt-get install -y gcc pkg-config libopus-dev libopusfile-dev libsoxr-dev
+      - name: gofmt
+        run: |
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then
+            echo "These files are not gofmt-formatted:"
+            echo "$out"
+            exit 1
+          fi
+      - name: go vet
+        run: go vet ./...
+      - name: go build
+        run: go build ./...
+      - name: go test -race
+        run: go test -race ./...
+      - name: Build without cgo (demo and offline commands)
+        run: CGO_ENABLED=0 go build ./...
+      - name: Demo
+        run: go run ./cmd/aireceptionist demo
+
+  release-config:
+    name: Release config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install audio libraries (cgo)
+        run: sudo apt-get update && sudo apt-get install -y gcc pkg-config libopus-dev libopusfile-dev libsoxr-dev
+      - name: goreleaser check
+        run: go run "github.com/goreleaser/goreleaser/v2@${{ env.GORELEASER_VERSION }}" check
+      - name: Snapshot build for this runner (native linux/amd64)
+        run: |
+          scripts/release-build.sh linux amd64
+          export RELEASE_CGO_ENABLED=0 GORELEASER_TARGETS=linux/amd64
+          go run "github.com/goreleaser/goreleaser/v2@${{ env.GORELEASER_VERSION }}" release --snapshot --clean
+      - name: Check the snapshot archive
+        run: |
+          cd dist
+          sha256sum -c checksums.txt
+          archive="$(ls ai-receptionist-go_*_linux_amd64.tar.gz)"
+          tar -tzf "$archive"
+          rm -rf /tmp/snap && mkdir /tmp/snap && tar -xzf "$archive" -C /tmp/snap
+          /tmp/snap/aireceptionist version
+          go version -m /tmp/snap/aireceptionist | grep -q 'CGO_ENABLED=1'
+          /tmp/snap/aireceptionist demo
+
+  docker:
+    name: Docker build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          push: false
+          load: true
+          tags: ai-receptionist-go:ci
+          build-args: |
+            VERSION=ci
+            COMMIT=${{ github.sha }}
+      - name: Run demo in the image
+        run: |
+          docker run --rm ai-receptionist-go:ci version
+          docker run --rm ai-receptionist-go:ci demo
+          test "$(docker run --rm --entrypoint id ai-receptionist-go:ci -u)" = "10001"
