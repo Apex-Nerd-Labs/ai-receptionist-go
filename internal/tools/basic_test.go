@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/apex-nerd-labs/aireceptionist/internal/config"
-	"github.com/apex-nerd-labs/aireceptionist/internal/prompt"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/config"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/prompt"
 )
 
 func dental(t *testing.T) *config.BusinessConfig {

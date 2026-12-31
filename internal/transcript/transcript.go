@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/apex-nerd-labs/aireceptionist/internal/callmeta"
-	"github.com/apex-nerd-labs/aireceptionist/internal/config"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/callmeta"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/config"
 )
 
 // Segment is one transcript entry.

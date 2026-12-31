@@ -13,7 +13,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/apex-nerd-labs/aireceptionist/internal/booking"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/booking"
 )
 
 var businessSlug = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)

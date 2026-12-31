@@ -5,10 +5,10 @@ import (
 	"os"
 	"time"
 
-	"github.com/apex-nerd-labs/aireceptionist/internal/email"
-	"github.com/apex-nerd-labs/aireceptionist/internal/emailtpl"
-	"github.com/apex-nerd-labs/aireceptionist/internal/messaging"
-	"github.com/apex-nerd-labs/aireceptionist/internal/transcript"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/email"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/emailtpl"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/messaging"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/transcript"
 )
 
 // finalize runs end-of-call work exactly once; other callers wait for it.

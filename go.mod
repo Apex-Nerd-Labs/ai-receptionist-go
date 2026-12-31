@@ -1,4 +1,4 @@
-module github.com/apex-nerd-labs/aireceptionist
+module github.com/apex-nerd-labs/ai-receptionist-go
 
 go 1.27.3
 

@@ -12,8 +12,8 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/apex-nerd-labs/aireceptionist/internal/config"
-	"github.com/apex-nerd-labs/aireceptionist/internal/email"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/config"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/email"
 )
 
 func fakeOpenAI(t *testing.T, models map[string]string, gone map[string]bool) *Client {

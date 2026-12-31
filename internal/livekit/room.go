@@ -17,7 +17,7 @@ import (
 	"github.com/livekit/server-sdk-go/v2/pkg/media"
 	"github.com/pion/webrtc/v4"
 
-	"github.com/apex-nerd-labs/aireceptionist/internal/telephony"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/telephony"
 )
 
 const sampleRate = 24000

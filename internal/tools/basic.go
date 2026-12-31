@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/apex-nerd-labs/aireceptionist/internal/config"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/config"
 )
 
 // NoFAQMatch is returned when no FAQ matches.

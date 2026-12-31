@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/apex-nerd-labs/aireceptionist/internal/config"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/config"
 )
 
 func writeClient(t *testing.T, tokenURL string) string {

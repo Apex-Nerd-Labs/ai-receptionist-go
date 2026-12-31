@@ -19,7 +19,7 @@ import (
 
 	mediasdk "github.com/livekit/media-sdk"
 
-	"github.com/apex-nerd-labs/aireceptionist/internal/telephony"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/telephony"
 )
 
 // Integration test against a real livekit-server --dev on localhost.

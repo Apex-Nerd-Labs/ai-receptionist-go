@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/apex-nerd-labs/aireceptionist/internal/config"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/config"
 )
 
 func TestBuildSystemPrompt(t *testing.T) {
