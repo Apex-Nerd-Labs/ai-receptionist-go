@@ -86,6 +86,8 @@ docker build --build-arg VERSION=dev -t ai-receptionist-go .
 docker run --rm ai-receptionist-go demo
 ```
 
+Docker Compose deployment, including updates, backups and the healthcheck, is described in [docs/docker-deployment.md](docs/docker-deployment.md).
+
 ### Version
 
 ```bash
