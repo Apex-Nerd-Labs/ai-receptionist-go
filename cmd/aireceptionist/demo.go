@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"github.com/apex-nerd-labs/ai-receptionist-go/internal/booking"
 	"github.com/apex-nerd-labs/ai-receptionist-go/internal/config"
 	"github.com/apex-nerd-labs/ai-receptionist-go/internal/email"
@@ -363,45 +365,90 @@ func hasFileChannel(c *config.BusinessConfig) bool {
 	return false
 }
 
+// cmdDemo keeps the pre-Cobra entry point used by tests.
 func cmdDemo(args []string) int {
 	fs := flag.NewFlagSet("demo", flag.ExitOnError)
 	name := fs.String("scenario", "all", "scenario name or 'all'")
 	out := fs.String("out", "", "output directory (default: temp dir)")
 	verbose := fs.Bool("v", false, "print tool results and logs")
 	_ = fs.Parse(args)
-	base := *out
+	return runDemo(nil, *name, *out, *verbose)
+}
+
+// demoOutcome is the result of one scenario.
+type demoOutcome struct {
+	name    string
+	res     *demoResult
+	err     error
+	logs    string
+	elapsed time.Duration
+}
+
+func (o demoOutcome) line() string {
+	if o.err != nil {
+		return fmt.Sprintf("FAIL %-22s %v", o.name, o.err)
+	}
+	return fmt.Sprintf("PASS %-22s emails=%d transfers=%d outcomes=%v", o.name, len(o.res.emails), len(o.res.transfers), o.res.outcomes)
+}
+
+func (o demoOutcome) details() []string {
+	var out []string
+	if o.err != nil && o.res != nil {
+		for _, t := range o.res.toolOuts {
+			out = append(out, "     "+t)
+		}
+	}
+	return out
+}
+
+func runDemo(cmd *cobra.Command, name, out string, verbose bool) int {
+	base := out
 	if base == "" {
 		base, _ = os.MkdirTemp("", "aireceptionist-demo-")
 	}
-	failed := 0
-	ran := 0
+	var todo []scenario
 	for _, sc := range scenarios() {
-		if *name != "all" && sc.name != *name {
-			continue
+		if name == "all" || sc.name == name {
+			todo = append(todo, sc)
 		}
-		ran++
-		res, err := runScenario(sc, base, *verbose)
-		if err != nil {
-			failed++
-			fmt.Printf("FAIL %-22s %v\n", sc.name, err)
-			if res != nil {
-				for _, t := range res.toolOuts {
-					fmt.Printf("     %s\n", t)
-				}
-			}
-			continue
-		}
-		fmt.Printf("PASS %-22s emails=%d transfers=%d outcomes=%v\n", sc.name, len(res.emails), len(res.transfers), res.outcomes)
 	}
-	if ran == 0 {
-		fmt.Fprintf(os.Stderr, "unknown scenario %q\n", *name)
+	if len(todo) == 0 {
+		fmt.Fprintf(os.Stderr, "unknown scenario %q\n", name)
 		return 2
+	}
+	var failed int
+	if useTUI(cmd) {
+		n, err := runDemoScenariosTUI(todo, base, verbose)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "warning: TUI failed, using plain output:", err)
+			failed = runDemoScenarios(cmd, todo, base, verbose, func(o demoOutcome) { printDemoOutcome(o, verbose) })
+		} else {
+			failed = n
+		}
+	} else {
+		failed = runDemoScenarios(cmd, todo, base, verbose, func(o demoOutcome) {
+			printDemoOutcome(o, verbose)
+		})
 	}
 	fmt.Printf("artifacts: %s\n", base)
 	if failed > 0 {
 		return 1
 	}
 	return 0
+}
+
+// runDemoScenarios runs scenarios in order and reports each outcome to report.
+func runDemoScenarios(cmd *cobra.Command, todo []scenario, base string, verbose bool, report func(demoOutcome)) int {
+	failed := 0
+	for _, sc := range todo {
+		t0 := time.Now()
+		res, err := runScenario(sc, base, verbose)
+		if err != nil {
+			failed++
+		}
+		report(demoOutcome{name: sc.name, res: res, err: err, elapsed: time.Since(t0)})
+	}
+	return failed
 }
 
 var envRefRe = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
