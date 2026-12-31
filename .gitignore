@@ -10,3 +10,6 @@ original/
 /runtime/
 /intakes/
 *.db
+/dist/
+/prebuilt/
+/.prebuilt-ok/

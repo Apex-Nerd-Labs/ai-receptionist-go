@@ -1,0 +1,142 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+# GoReleaser OSS (v2) configuration.
+#
+# Real calls need cgo plus libopus, libopusfile and libsoxr, so each release
+# target is built natively on its own runner:
+#
+#   scripts/release-build.sh linux amd64     # goreleaser build --single-target
+#   scripts/release-build.sh linux arm64
+#   scripts/release-build.sh darwin arm64
+#   scripts/release-build.sh darwin amd64
+#
+# The binaries are collected, then packaged and published on one runner with
+# this same file. GoReleaser's split/merge and the "prebuilt" builder are Pro
+# features, so the collected binaries are fed back in through build hooks:
+# the pre hook copies the native binary over the one GoReleaser just built
+# (which may have been cross-compiled without cgo), and the post hook fails
+# the release if no native binary was collected for that target.
+#
+# Local snapshot for the host platform only:
+#   scripts/release-build.sh
+#   GORELEASER_TARGETS="$(go env GOOS)/$(go env GOARCH)" goreleaser release --snapshot --clean
+version: 2
+
+project_name: ai-receptionist-go
+
+builds:
+  - id: aireceptionist
+    main: ./cmd/aireceptionist
+    binary: aireceptionist
+    env:
+      - CGO_ENABLED={{ .Env.RELEASE_CGO_ENABLED }}
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X github.com/apex-nerd-labs/ai-receptionist-go/internal/version.Version={{ .Version }} -X github.com/apex-nerd-labs/ai-receptionist-go/internal/version.Commit={{ .Commit }} -X github.com/apex-nerd-labs/ai-receptionist-go/internal/version.Date={{ .Date }}
+    hooks:
+      pre:
+        - cmd: ./scripts/release-hooks.sh pre {{ .Os }} {{ .Arch }}
+          output: true
+      post:
+        - cmd: ./scripts/release-hooks.sh post {{ .Path }} {{ .Os }} {{ .Arch }}
+          output: true
+
+archives:
+  - id: aireceptionist
+    formats:
+      - tar.gz
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - NOTICE
+      - README.md
+      - CONTRIBUTING.md
+      - .env.example
+      - configs/businesses/*
+      - src: docs/*
+        dst: docs
+        strip_parent: true
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+nfpms:
+  - id: packages
+    ids:
+      - aireceptionist
+    package_name: ai-receptionist-go
+    file_name_template: "{{ .ConventionalFileName }}"
+    vendor: APEX Nerd Labs
+    homepage: https://github.com/Apex-Nerd-Labs/ai-receptionist-go
+    maintainer: APEX Nerd Labs <https://github.com/Apex-Nerd-Labs>
+    description: |-
+      AI phone receptionist (Go port of kirklandsig/AIReceptionist).
+      LiveKit agent worker that talks to callers through the OpenAI Realtime API.
+    license: AGPL-3.0-only
+    formats:
+      - deb
+      - rpm
+    bindir: /usr/bin
+    section: comm
+    dependencies:
+      - libopus0
+      - libopusfile0
+      - libsoxr0
+    overrides:
+      rpm:
+        dependencies:
+          - opus
+          - opusfile
+          - soxr
+    contents:
+      - src: configs/businesses/example-dental.yaml
+        dst: /usr/share/doc/ai-receptionist-go/examples/example-dental.yaml
+      - src: configs/businesses/example-workers-comp.yaml
+        dst: /usr/share/doc/ai-receptionist-go/examples/example-workers-comp.yaml
+      - src: .env.example
+        dst: /usr/share/doc/ai-receptionist-go/examples/env.example
+        file_info:
+          mode: 0o644
+
+changelog:
+  use: git
+  sort: asc
+  filters:
+    exclude:
+      - "^docs: import upstream documentation$"
+      - "^Merge "
+  groups:
+    - title: Features
+      regexp: '^.*?feat(\(.+\))?!?:.+'
+      order: 0
+    - title: Bug fixes
+      regexp: '^.*?fix(\(.+\))?!?:.+'
+      order: 1
+    - title: Documentation
+      regexp: '^.*?docs(\(.+\))?!?:.+'
+      order: 2
+    - title: Other
+      order: 999
+
+release:
+  github:
+    owner: Apex-Nerd-Labs
+    name: ai-receptionist-go
+  draft: false
+  prerelease: auto
+  footer: |-
+    ## Runtime requirements
+
+    Real calls (serve) need the Opus and SoXR shared libraries:
+    Debian/Ubuntu: apt install libopus0 libopusfile0 libsoxr0 (installed automatically by the .deb).
+    Fedora/RHEL: dnf install opus opusfile soxr (installed automatically by the .rpm).
+    macOS: brew install opus opusfile libsoxr.
+
+    Verify downloads: sha256sum -c checksums.txt
