@@ -59,13 +59,25 @@ jobs:
           cache: true
       - name: Install audio libraries (cgo)
         run: sudo apt-get update && sudo apt-get install -y gcc pkg-config libopus-dev libopusfile-dev libsoxr-dev
+      - name: Install GoReleaser
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: ${{ env.GORELEASER_VERSION }}
+          install-only: true
       - name: goreleaser check
-        run: go run "github.com/goreleaser/goreleaser/v2@${{ env.GORELEASER_VERSION }}" check
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: ${{ env.GORELEASER_VERSION }}
+          args: check
       - name: Snapshot build for this runner (native linux/amd64)
+        env:
+          GORELEASER_PREINSTALLED: "1"
         run: |
           scripts/release-build.sh linux amd64
           export RELEASE_CGO_ENABLED=0 GORELEASER_TARGETS=linux/amd64
-          go run "github.com/goreleaser/goreleaser/v2@${{ env.GORELEASER_VERSION }}" release --snapshot --clean
+          goreleaser release --snapshot --clean
       - name: Check the snapshot archive
         run: |
           cd dist

@@ -152,6 +152,8 @@ GORELEASER_TARGETS="$(go env GOOS)/$(go env GOARCH)" RELEASE_CGO_ENABLED=0 \
   go run github.com/goreleaser/goreleaser/v2@v2.20.7 release --snapshot --clean
 ```
 
+The local commands above build GoReleaser with go run, which can need a newer Go toolchain than go.mod specifies. GitHub Actions uses the prebuilt GoReleaser binary through goreleaser/goreleaser-action. To use a locally installed GoReleaser with the build script, set GORELEASER_PREINSTALLED=1.
+
 The snapshot writes `dist/`, which is gitignored. In a host-only snapshot, targets other than `GORELEASER_TARGETS` are built without cgo and must not be distributed. GoReleaser's split/merge and prebuilt builder are Pro features, so the release workflow builds on native runners and substitutes those binaries through build hooks in `.goreleaser.yaml` (`scripts/release-hooks.sh`).
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on pull requests and pushes to `main`: gofmt, vet, build, `go test -race`, a `CGO_ENABLED=0` build, the demo, `goreleaser check`, a snapshot build, and a Docker build.

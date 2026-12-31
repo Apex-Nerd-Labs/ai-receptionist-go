@@ -53,7 +53,15 @@ jobs:
       - name: Install audio libraries (macOS)
         if: runner.os == 'macOS'
         run: brew install pkgconf opus opusfile libsoxr
+      - name: Install GoReleaser
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: ${{ env.GORELEASER_VERSION }}
+          install-only: true
       - name: Build native binary
+        env:
+          GORELEASER_PREINSTALLED: "1"
         run: 'scripts/release-build.sh "${{ matrix.goos }}" "${{ matrix.goarch }}"'
       - name: Check the binary
         run: '"./prebuilt/${{ matrix.goos }}_${{ matrix.goarch }}/aireceptionist" version'
@@ -100,7 +108,11 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_CGO_ENABLED: "0"
           GORELEASER_TARGETS: ""
-        run: go run "github.com/goreleaser/goreleaser/v2@${{ env.GORELEASER_VERSION }}" release --clean
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: ${{ env.GORELEASER_VERSION }}
+          args: release --clean
       - name: Check packaged binaries use cgo
         run: |
           cd dist
