@@ -348,6 +348,19 @@ inbound trunk matches.
   trunk's outbound caller ID. Verify the behavior with a test call
   before going live.
 
+## Automation roadmap
+
+See [Telephony Automation Research](telephony-automation-research.md) for research on automating telephony onboarding and the proposed phases.
+
+Backlog:
+
+- [#3: Telephony Phase 1: Automate Path A for new numbers (buy, trunk sync, E911, doctor)](https://github.com/Apex-Nerd-Labs/ai-receptionist-go/issues/3)
+- [#4: Telephony Phase 2: Number porting state machine](https://github.com/Apex-Nerd-Labs/ai-receptionist-go/issues/4)
+- [#5: Telephony Phase 3: Generate FXS gateway and Asterisk config (Path C)](https://github.com/Apex-Nerd-Labs/ai-receptionist-go/issues/5)
+- [#6: Telephony Phase 4: BYOC support (Path B)](https://github.com/Apex-Nerd-Labs/ai-receptionist-go/issues/6)
+
+Progress is tracked on the [project board](https://github.com/orgs/Apex-Nerd-Labs/projects/4).
+
 ---
 
 _Adapted from [kirklandsig/AIReceptionist](https://github.com/kirklandsig/AIReceptionist) (AGPL-3.0) at `af66c9f`; modified for the Go port._

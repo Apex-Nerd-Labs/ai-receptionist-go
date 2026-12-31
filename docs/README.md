@@ -34,6 +34,7 @@ Traditional IVR systems frustrate callers with rigid menus. Human receptionists 
 | [ChatGPT OAuth Setup](chatgpt-oauth-setup.md) | **Not ported.** Upstream's deprecated ChatGPT/Codex login path. Use a standard OpenAI API key. |
 | [Deployment Guide](deployment-guide.md) | Step-by-step instructions for deploying with LiveKit Cloud or self-hosted LiveKit, including SIP trunk setup with Twilio and Telnyx. |
 | [Telephony Setup](telephony-setup.md) | Trade-offs between porting your number to a SIP trunk provider (Path A), bringing your own carrier via BYOC (Path B), and keeping a copper landline via an FXS gateway + on-prem PBX (Path C). |
+| [Telephony Automation Research](telephony-automation-research.md) | Research on automating telephony onboarding, with a proposed phased plan for each telephony path. |
 | [RingCentral + Twilio Setup](ringcentral-setup.md) | Reception-group deployment using a Twilio DID as the RingCentral external member and LiveKit SIP bridge. |
 | [Development Guide](development-guide.md) | Local development setup, running tests, code organization, and contribution guidelines. |
 | [Function Tools Reference](function-tools-reference.md) | Detailed reference for each agent function tool: `lookup_faq`, `transfer_call`, `take_message`, `get_business_hours`, calendar booking, intake tools, and info packets. |
