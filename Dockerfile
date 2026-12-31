@@ -37,7 +37,7 @@ RUN apt-get update \
 COPY --from=build /out/aireceptionist /usr/local/bin/aireceptionist
 COPY configs/businesses/ /app/configs/businesses/
 COPY LICENSE NOTICE /app/
-RUN chown -R 10001:10001 /app && chmod 0700 /app/secrets
+RUN rm -f /app/configs/businesses/examples.go && chown -R 10001:10001 /app && chmod 0700 /app/secrets
 WORKDIR /app
 USER 10001:10001
 ENV HOME=/app

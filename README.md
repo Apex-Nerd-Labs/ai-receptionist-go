@@ -108,6 +108,8 @@ go build -o bin/aireceptionist ./cmd/aireceptionist
 ./bin/aireceptionist demo --tui           # Bubble Tea progress view (terminal only)
 ```
 
+`demo` works from any directory because the two example business configurations in `configs/businesses/` are embedded in the binary. To use files from disk instead, run `aireceptionist demo --config-dir /path/to/configs`, where the directory contains `example-dental.yaml` and `example-workers-comp.yaml`. Both sources go through the same configuration loader and validation.
+
 Scenarios: `message`, `faq-transfer`, `dtmf-menu`, `intake-keypad-packet`, `booking`. Each runs a scripted call through the real session engine with a mock model, mock phone transport, in-memory email and a mock calendar. It writes messages, intakes, transcripts and sent emails under the output directory (a temp dir by default) and exits non-zero if a check fails.
 
 By default every command prints plain lines, with light color only when stdout is a terminal and `NO_COLOR` is not set. The Bubble Tea UI is opt-in with the global `--tui` flag (or `tui: true` in the app config file, or `AIRECEPTIONIST_TUI=true`). If `--tui` is set but stdout is not a terminal, a warning is printed to stderr and plain output is used. Exit codes are the same in every mode.

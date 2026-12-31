@@ -58,7 +58,8 @@ archives:
       - README.md
       - CONTRIBUTING.md
       - .env.example
-      - configs/businesses/*
+      - configs/businesses/*.yaml
+      - configs/businesses/.gitkeep
       - src: docs/*
         dst: docs
         strip_parent: true

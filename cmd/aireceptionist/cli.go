@@ -126,6 +126,7 @@ func newDemoCmd() *cobra.Command {
 		},
 	}
 	c.Flags().String("scenario", "all", "scenario name or 'all'")
+	c.Flags().String("config-dir", "", "directory with example business YAML files (default: embedded examples)")
 	c.Flags().String("out", "", "output directory (default: temp dir)")
 	c.Flags().BoolP("v", "v", false, "print tool results and logs")
 	return c

@@ -4,6 +4,7 @@ package config
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"regexp"
 	"strings"
@@ -485,9 +486,22 @@ func Load(path string) (*BusinessConfig, error) {
 	if err != nil {
 		return nil, cerr("read config %s: %v", path, err)
 	}
+	return loadBytes(path, b)
+}
+
+// LoadFS reads and validates a business YAML file from fsys.
+func LoadFS(fsys fs.FS, name string) (*BusinessConfig, error) {
+	b, err := fs.ReadFile(fsys, name)
+	if err != nil {
+		return nil, cerr("read config %s: %v", name, err)
+	}
+	return loadBytes(name, b)
+}
+
+func loadBytes(name string, b []byte) (*BusinessConfig, error) {
 	cfg, err := Parse(b)
 	if err != nil {
-		return nil, cerr("%s: %v", path, err)
+		return nil, cerr("%s: %v", name, err)
 	}
 	return cfg, nil
 }
