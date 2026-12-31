@@ -80,7 +80,7 @@ go test -race ./...
 
 `gofmt -l .` should print nothing. Format your Go files with `gofmt` before submitting.
 
-The repository has no separate linter, Makefile, or CI workflow. Run these checks locally. Keep external providers behind the existing interfaces (`realtime`, `telephony`, `email`, `booking`) so they can be tested with mocks.
+The repository has no separate linter or Makefile. CI runs these checks on pull requests and pushes to `main`; run them locally before opening a pull request. Keep external providers behind the existing interfaces (`realtime`, `telephony`, `email`, `booking`) so they can be tested with mocks.
 
 ## Branches and commits
 
@@ -127,3 +127,31 @@ Report security vulnerabilities through [private vulnerability reporting](https:
 ## License
 
 This project is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0), the same as upstream. See [LICENSE](LICENSE) and [NOTICE](NOTICE). By submitting a contribution, you agree that it is licensed under AGPL-3.0. Keep the upstream attribution in `NOTICE` and in [docs/](docs/README.md).
+
+## Releases
+
+Releases are cut by pushing a SemVer tag. The [release workflow](.github/workflows/release.yml) builds each platform natively with cgo, packages the binaries with GoReleaser, creates the GitHub release with notes grouped from Conventional Commits, and pushes a multi-arch image to `ghcr.io/apex-nerd-labs/ai-receptionist-go`.
+
+1. Make sure `main` is green in CI.
+2. Tag the commit and push the tag (maintainers only):
+
+```bash
+git checkout main && git pull
+git tag -a v0.1.0 -m "v0.1.0"
+git push origin v0.1.0
+```
+
+Pre-release tags such as `v0.2.0-rc.1` create a GitHub pre-release and do not get the `latest` image tag.
+
+To check the release configuration locally without publishing:
+
+```bash
+go run github.com/goreleaser/goreleaser/v2@v2.20.7 check
+scripts/release-build.sh                                   # native build for this machine into prebuilt/
+GORELEASER_TARGETS="$(go env GOOS)/$(go env GOARCH)" RELEASE_CGO_ENABLED=0 \
+  go run github.com/goreleaser/goreleaser/v2@v2.20.7 release --snapshot --clean
+```
+
+The snapshot writes `dist/`, which is gitignored. In a host-only snapshot, targets other than `GORELEASER_TARGETS` are built without cgo and must not be distributed. GoReleaser's split/merge and prebuilt builder are Pro features, so the release workflow builds on native runners and substitutes those binaries through build hooks in `.goreleaser.yaml` (`scripts/release-hooks.sh`).
+
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on pull requests and pushes to `main`: gofmt, vet, build, `go test -race`, a `CGO_ENABLED=0` build, the demo, `goreleaser check`, a snapshot build, and a Docker build.
