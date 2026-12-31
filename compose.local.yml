@@ -1,0 +1,28 @@
+# Local development: adds a LiveKit dev server and points the worker at it.
+# Not loaded automatically. Use it explicitly:
+#   docker compose -f compose.yml -f compose.local.yml --profile local up -d
+#
+# "devkey"/"secret" are the LiveKit dev server's built-in credentials. Never use
+# them outside local development.
+services:
+  aireceptionist:
+    environment:
+      LIVEKIT_URL: ws://livekit:7880
+      LIVEKIT_API_KEY: devkey
+      LIVEKIT_API_SECRET: secret
+    depends_on:
+      livekit:
+        condition: service_started
+
+  livekit:
+    image: livekit/livekit-server:latest
+    profiles: ["local"]
+    command: ["--dev", "--bind", "0.0.0.0"]
+    ports:
+      # Only for local tools on this machine (for example the LiveKit CLI).
+      - "127.0.0.1:7880:7880"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

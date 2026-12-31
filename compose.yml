@@ -1,0 +1,46 @@
+# Production Compose file for ai-receptionist-go.
+# See docs/docker-deployment.md.
+#
+#   docker compose pull && docker compose up -d
+#   docker compose -f compose.yml -f compose.local.yml --profile local up -d   # with a dev LiveKit server
+#   docker compose -f compose.yml -f compose.build.yml up -d --build          # build the image from source
+name: aireceptionist
+
+services:
+  aireceptionist:
+    image: ghcr.io/apex-nerd-labs/ai-receptionist-go:${AIRECEPTIONIST_VERSION:-latest}
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    command: ["serve"]
+    volumes:
+      - ./configs/businesses:/app/configs/businesses:ro
+      - ./secrets:/app/secrets:ro
+      - messages:/app/messages
+      - transcripts:/app/transcripts
+      - recordings:/app/recordings
+      - intakes:/app/intakes
+      - runtime:/app/runtime
+    healthcheck:
+      test: ["CMD", "aireceptionist", "health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    stop_grace_period: 45s
+    security_opt:
+      - no-new-privileges:true
+    # No ports: the worker only makes outbound connections to LiveKit and the AI providers.
+
+volumes:
+  messages:
+  transcripts:
+  recordings:
+  intakes:
+  runtime:

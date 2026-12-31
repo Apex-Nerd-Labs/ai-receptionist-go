@@ -1,0 +1,12 @@
+# Build the image from the local source instead of pulling it from GHCR.
+# Not loaded automatically. Use it explicitly:
+#   docker compose -f compose.yml -f compose.build.yml up -d --build
+services:
+  aireceptionist:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VERSION: ${AIRECEPTIONIST_VERSION:-dev}
+    image: ai-receptionist-go:${AIRECEPTIONIST_VERSION:-local}
+    pull_policy: build
