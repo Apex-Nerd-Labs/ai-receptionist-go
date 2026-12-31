@@ -1,0 +1,11 @@
+title = "ai-receptionist-go Betterleaks configuration"
+description = "Default rules plus narrow exceptions for documented example passwords."
+
+# Ignore only these two example values in this documentation file.
+filter = '''
+(attributes["path"] ?? "") == "docs/telephony-setup.md"
+&& (finding.secret == "fxs-secret" || finding.secret == "your-trunk-password")
+'''
+
+[extend]
+useDefault = true
