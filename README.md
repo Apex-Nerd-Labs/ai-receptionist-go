@@ -21,6 +21,81 @@ See the [documentation index](docs/README.md) for the adapted upstream guides:
 - Go 1.27 (go.mod requires 1.27.3).
 - For real calls (`serve`): cgo plus libopus, libopusfile and libsoxr development packages (`sudo apt install gcc libopus-dev libopusfile-dev libsoxr-dev`). The offline commands and `demo` also build with `CGO_ENABLED=0`.
 
+## Install
+
+Releases are built by GitHub Actions when a version tag such as `v0.1.0` is pushed. Each release has tar.gz archives for Linux and macOS (amd64 and arm64), .deb and .rpm packages for Linux, a `checksums.txt` file with SHA256 sums, and a multi-arch container image.
+
+The repository is private, so downloads, `go install` and image pulls need GitHub authentication until it is made public.
+
+Released binaries are built with cgo, so `serve` works. They link the Opus and SoXR libraries dynamically:
+
+| Platform | Runtime libraries for real calls |
+|---|---|
+| Debian/Ubuntu | `sudo apt install libopus0 libopusfile0 libsoxr0` (the .deb installs them automatically) |
+| Fedora/RHEL | `sudo dnf install opus opusfile soxr` (the .rpm installs them automatically) |
+| macOS | `brew install opus opusfile libsoxr` |
+
+`demo` and the other offline commands do not use these libraries.
+
+### Release download
+
+```bash
+gh release download v0.1.0 --repo Apex-Nerd-Labs/ai-receptionist-go --pattern '*darwin_arm64.tar.gz' --pattern checksums.txt
+shasum -a 256 -c checksums.txt --ignore-missing   # Linux: sha256sum -c checksums.txt --ignore-missing
+tar -xzf ai-receptionist-go_0.1.0_darwin_arm64.tar.gz
+./aireceptionist version
+```
+
+Archive names are `ai-receptionist-go_<version>_<os>_<arch>.tar.gz`, for example `ai-receptionist-go_0.1.0_linux_amd64.tar.gz`. Each archive also contains `LICENSE`, `NOTICE`, `README.md`, `.env.example` and the example business configs.
+
+### go install
+
+```bash
+export GOPRIVATE=github.com/apex-nerd-labs/*
+go install github.com/apex-nerd-labs/ai-receptionist-go/cmd/aireceptionist@v0.1.0
+aireceptionist version
+```
+
+This needs the cgo toolchain and development libraries from [Requirements](#requirements). `go install` does not set the version through ldflags; the binary reports the module version from its build info instead. With `CGO_ENABLED=0` the installed binary supports `demo` and offline commands only.
+
+### Debian and RPM packages
+
+```bash
+gh release download v0.1.0 --repo Apex-Nerd-Labs/ai-receptionist-go --pattern '*.deb' --pattern '*.rpm'
+sudo apt install ./ai-receptionist-go_0.1.0_amd64.deb     # or _arm64.deb
+sudo dnf install ./ai-receptionist-go-0.1.0-1.x86_64.rpm  # or .aarch64.rpm
+aireceptionist version
+```
+
+The packages install `/usr/bin/aireceptionist` and example configs under `/usr/share/doc/ai-receptionist-go/examples/`.
+
+### Docker
+
+```bash
+docker login ghcr.io    # while the repository or package is private; use a token with read:packages
+docker run --rm ghcr.io/apex-nerd-labs/ai-receptionist-go:0.1.0 version
+docker run --rm -v "$PWD:/app" ghcr.io/apex-nerd-labs/ai-receptionist-go:0.1.0 serve
+```
+
+Tags: the version (`0.1.0`), major.minor (`0.1`), and `latest` for stable releases only. The image runs as UID/GID 10001 in `/app` and its default command is `serve`. Mount your working directory at `/app` so `.env`, `aireceptionist.yaml`, `configs/businesses/`, `secrets/` and the runtime data directories are on the host; make sure UID 10001 can write the data directories. No secrets are baked into the image.
+
+To build the image locally (the same `Dockerfile` the release uses):
+
+```bash
+docker build --build-arg VERSION=dev -t ai-receptionist-go .
+docker run --rm ai-receptionist-go demo
+```
+
+Docker Compose deployment, including updates, backups and the healthcheck, is described in [docs/docker-deployment.md](docs/docker-deployment.md).
+
+### Version
+
+```bash
+aireceptionist version     # or: aireceptionist --version
+```
+
+Prints the version, commit, build date, Go version, platform, and whether LiveKit audio (cgo) is available.
+
 ## Try it offline (mock/demo mode)
 
 No keys, no network, no calls:
@@ -32,6 +107,8 @@ go build -o bin/aireceptionist ./cmd/aireceptionist
 ./bin/aireceptionist demo --out ./runtime/demo
 ./bin/aireceptionist demo --tui           # Bubble Tea progress view (terminal only)
 ```
+
+`demo` works from any directory because the two example business configurations in `configs/businesses/` are embedded in the binary. To use files from disk instead, run `aireceptionist demo --config-dir /path/to/configs`, where the directory contains `example-dental.yaml` and `example-workers-comp.yaml`. Both sources go through the same configuration loader and validation.
 
 Scenarios: `message`, `faq-transfer`, `dtmf-menu`, `intake-keypad-packet`, `booking`. Each runs a scripted call through the real session engine with a mock model, mock phone transport, in-memory email and a mock calendar. It writes messages, intakes, transcripts and sent emails under the output directory (a temp dir by default) and exits non-zero if a check fails.
 

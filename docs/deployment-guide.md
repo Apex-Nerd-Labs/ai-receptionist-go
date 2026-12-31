@@ -564,65 +564,11 @@ sudo systemctl enable --now receptionist-model-check.timer
 
 ### Docker
 
-Create a `Dockerfile`:
-
-```dockerfile
-FROM golang:1.27.3-bookworm
-
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends gcc pkg-config libopus-dev libopusfile-dev libsoxr-dev ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
-
-WORKDIR /app
-
-COPY go.mod go.sum ./
-RUN go mod download
-
-COPY cmd/ cmd/
-COPY internal/ internal/
-COPY configs/ configs/
-
-RUN CGO_ENABLED=1 go build -o /app/bin/aireceptionist ./cmd/aireceptionist \
-    && mkdir -p messages transcripts recordings .failures runtime
-
-CMD ["/app/bin/aireceptionist", "serve"]
-```
-
-Build and run:
-```bash
-docker build -t ai-receptionist .
-docker run -d \
-  --name ai-receptionist \
-  --env-file .env \
-  --restart unless-stopped \
-  -v $(pwd)/messages:/app/messages \
-  -v $(pwd)/configs:/app/configs \
-  -v $(pwd)/transcripts:/app/transcripts \
-  -v $(pwd)/recordings:/app/recordings \
-  -v $(pwd)/.failures:/app/.failures \
-  -v $(pwd)/runtime:/app/runtime \
-  -v $(pwd)/secrets:/app/secrets \
-  ai-receptionist
-```
+Use the published container image or the repository's [Dockerfile](../Dockerfile), which is the single image definition used by the release workflow and by local builds. See the [Install section of the README](../README.md#install) for download, Docker and other installation options.
 
 ### Docker Compose
 
-```yaml
-version: "3.9"
-services:
-  agent:
-    build: .
-    env_file: .env
-    restart: unless-stopped
-    volumes:
-      - ./messages:/app/messages
-      - ./configs/businesses:/app/configs/businesses
-      - ./transcripts:/app/transcripts
-      - ./recordings:/app/recordings
-      - ./.failures:/app/.failures
-      - ./runtime:/app/runtime
-      - ./secrets:/app/secrets
-```
+See the [Docker deployment guide](docker-deployment.md) for first-time setup, updates, logs, backups and the healthcheck.
 
 ### Supervisor (Alternative)
 

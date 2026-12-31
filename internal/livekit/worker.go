@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -37,6 +38,11 @@ type Worker struct {
 	// DrainTimeout is how long Run waits for running jobs after ctx is cancelled
 	// (default 30s).
 	DrainTimeout time.Duration
+	// Heartbeat, if set, is called right after the worker registers with LiveKit
+	// and then every 10 seconds while that control connection stays registered.
+	// It stops being called when the connection drops, so a heartbeat file
+	// goes stale while the worker is disconnected.
+	Heartbeat func()
 
 	mu      sync.Mutex
 	conn    *websocket.Conn
@@ -179,6 +185,7 @@ func (w *Worker) terminateJob(id string) {
 }
 
 func (w *Worker) runOnce(ctx context.Context) (registered bool, err error) {
+	var isRegistered atomic.Bool
 	tok, err := WorkerToken(w.APIKey, w.APISecret)
 	if err != nil {
 		return false, err
@@ -215,6 +222,9 @@ func (w *Worker) runOnce(ctx context.Context) (registered bool, err error) {
 			case <-cctx.Done():
 				return
 			case <-t.C:
+				if isRegistered.Load() {
+					w.heartbeat()
+				}
 				_ = w.send(cctx, &livekit.WorkerMessage{Message: &livekit.WorkerMessage_Ping{Ping: &livekit.WorkerPing{Timestamp: time.Now().UnixMilli()}}})
 			}
 		}
@@ -232,7 +242,9 @@ func (w *Worker) runOnce(ctx context.Context) (registered bool, err error) {
 		switch m := msg.Message.(type) {
 		case *livekit.ServerMessage_Register:
 			registered = true
+			isRegistered.Store(true)
 			w.log().Info("registered worker", "worker_id", m.Register.GetWorkerId(), "agent_name", w.AgentName)
+			w.heartbeat()
 		case *livekit.ServerMessage_Availability:
 			job := m.Availability.GetJob()
 			_ = w.send(cctx, &livekit.WorkerMessage{Message: &livekit.WorkerMessage_Availability{Availability: &livekit.AvailabilityResponse{
@@ -254,5 +266,11 @@ func (w *Worker) runOnce(ctx context.Context) (registered bool, err error) {
 			w.log().Info("server asked worker to reconnect (go away); running jobs continue")
 			return registered, nil
 		}
+	}
+}
+
+func (w *Worker) heartbeat() {
+	if w.Heartbeat != nil {
+		w.Heartbeat()
 	}
 }

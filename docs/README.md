@@ -33,6 +33,7 @@ Traditional IVR systems frustrate callers with rigid menus. Human receptionists 
 | [Configuration Reference](configuration-reference.md) | Complete reference for the YAML business configuration file — every field, every validation rule, every default. |
 | [ChatGPT OAuth Setup](chatgpt-oauth-setup.md) | **Not ported.** Upstream's deprecated ChatGPT/Codex login path. Use a standard OpenAI API key. |
 | [Deployment Guide](deployment-guide.md) | Step-by-step instructions for deploying with LiveKit Cloud or self-hosted LiveKit, including SIP trunk setup with Twilio and Telnyx. |
+| [Docker Deployment](docker-deployment.md) | Run the worker with Docker Compose: first-time setup, updates, logs, backups and the healthcheck. |
 | [Telephony Setup](telephony-setup.md) | Trade-offs between porting your number to a SIP trunk provider (Path A), bringing your own carrier via BYOC (Path B), and keeping a copper landline via an FXS gateway + on-prem PBX (Path C). |
 | [Telephony Automation Research](telephony-automation-research.md) | Research on automating telephony onboarding, with a proposed phased plan for each telephony path. |
 | [RingCentral + Twilio Setup](ringcentral-setup.md) | Reception-group deployment using a Twilio DID as the RingCentral external member and LiveKit SIP bridge. |

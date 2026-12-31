@@ -9,6 +9,8 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/version"
 )
 
 // exitError carries a process exit code out of a command.
@@ -51,6 +53,10 @@ func newRootCmd() *cobra.Command {
 			return &exitError{code: 2, msg: cmd.Short + "\n\n" + "Run 'aireceptionist --help' for usage."}
 		},
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			// version must work even if the app config file is broken.
+			if cmd.Name() == "version" || cmd.Name() == "health" {
+				return nil
+			}
 			if err := loadAppConfig(g.configFile); err != nil {
 				return &exitError{code: 2, msg: err.Error()}
 			}
@@ -60,12 +66,17 @@ func newRootCmd() *cobra.Command {
 	}
 	root.PersistentFlags().StringVar(&g.configFile, "config", "", "app config file (default ./aireceptionist.yaml if present)")
 	root.PersistentFlags().BoolVar(&g.tui, "tui", false, "show the Bubble Tea UI (needs a terminal; env AIRECEPTIONIST_TUI)")
+	// --version (no -v shorthand: demo uses -v for verbose output).
+	root.Version = version.Get().Version
+	root.Flags().Bool("version", false, "print version, commit, build date and Go version")
+	root.SetVersionTemplate(version.Get().String())
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		return &exitError{code: 2, msg: err.Error()}
 	})
 
 	root.AddCommand(newServeCmd(), newDemoCmd(), newConfigCmd(), newToolsCmd(), newRetentionCmd(),
-		newMessagesCmd(), newModelCheckCmd(), newBookingCmd(), newStopCmd(), newStatusCmd(), newServiceCmd())
+		newMessagesCmd(), newModelCheckCmd(), newBookingCmd(), newStopCmd(), newStatusCmd(), newServiceCmd(),
+		newVersionCmd(), newHealthCmd())
 	root.InitDefaultCompletionCmd()
 	return root
 }
@@ -115,6 +126,7 @@ func newDemoCmd() *cobra.Command {
 		},
 	}
 	c.Flags().String("scenario", "all", "scenario name or 'all'")
+	c.Flags().String("config-dir", "", "directory with example business YAML files (default: embedded examples)")
 	c.Flags().String("out", "", "output directory (default: temp dir)")
 	c.Flags().BoolP("v", "v", false, "print tool results and logs")
 	return c

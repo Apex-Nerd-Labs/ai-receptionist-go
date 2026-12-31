@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/apex-nerd-labs/ai-receptionist-go/configs/businesses"
 	"github.com/apex-nerd-labs/ai-receptionist-go/internal/booking"
 	"github.com/apex-nerd-labs/ai-receptionist-go/internal/config"
 	"github.com/apex-nerd-labs/ai-receptionist-go/internal/email"
@@ -37,9 +39,12 @@ type step struct {
 type scenario struct {
 	name   string
 	config string
-	setup  func(*config.BusinessConfig)
-	steps  []step
-	check  func(r *demoResult) error
+	// configDir overrides the embedded example configurations when customConfigDir is set.
+	configDir       string
+	customConfigDir bool
+	setup           func(*config.BusinessConfig)
+	steps           []step
+	check           func(r *demoResult) error
 }
 
 type demoResult struct {
@@ -201,14 +206,22 @@ func runScenario(sc scenario, base string, verbose bool) (*demoResult, error) {
 	t0 := time.Now()
 	// Demo never contacts providers; satisfy ${VAR} references with placeholders
 	// without reading any real secret from the environment.
-	if raw, rerr := os.ReadFile(filepath.Join(defaultConfigDir, sc.config+".yaml")); rerr == nil {
+	var source fs.FS = businesses.Examples
+	configName := sc.config + ".yaml"
+	if sc.customConfigDir {
+		source = os.DirFS(sc.configDir)
+	}
+	if raw, rerr := fs.ReadFile(source, configName); rerr == nil {
 		for _, name := range envRefs(string(raw)) {
 			if os.Getenv(name) == "" {
 				_ = os.Setenv(name, "demo-placeholder")
 			}
 		}
 	}
-	cfg, err := config.Load(filepath.Join(defaultConfigDir, sc.config+".yaml"))
+	cfg, err := config.LoadFS(source, configName)
+	if err != nil && sc.customConfigDir {
+		return nil, fmt.Errorf("config directory %s: %w", sc.configDir, err)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -406,9 +419,19 @@ func runDemo(cmd *cobra.Command, name, out string, verbose bool) int {
 	if base == "" {
 		base, _ = os.MkdirTemp("", "aireceptionist-demo-")
 	}
+	custom := cmd != nil && cmd.Flags().Changed("config-dir")
+	dir := ""
+	if custom {
+		dir, _ = cmd.Flags().GetString("config-dir")
+		if dir == "" {
+			fmt.Fprintln(os.Stderr, "--config-dir must not be empty")
+			return 2
+		}
+	}
 	var todo []scenario
 	for _, sc := range scenarios() {
 		if name == "all" || sc.name == name {
+			sc.configDir, sc.customConfigDir = dir, custom
 			todo = append(todo, sc)
 		}
 	}

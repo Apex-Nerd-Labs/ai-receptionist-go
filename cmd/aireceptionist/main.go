@@ -20,6 +20,7 @@ import (
 	"github.com/apex-nerd-labs/ai-receptionist-go/internal/config"
 	"github.com/apex-nerd-labs/ai-receptionist-go/internal/email"
 	"github.com/apex-nerd-labs/ai-receptionist-go/internal/emailtpl"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/health"
 	"github.com/apex-nerd-labs/ai-receptionist-go/internal/livekit"
 	"github.com/apex-nerd-labs/ai-receptionist-go/internal/messaging"
 	"github.com/apex-nerd-labs/ai-receptionist-go/internal/modelcheck"
@@ -335,6 +336,14 @@ func runServe(dir string) int {
 		}
 		defer removeOwnPIDFile(pidFile)
 	}
+	healthFile := health.File()
+	health.Remove(healthFile) // a heartbeat left by an earlier run is not current
+	w.Heartbeat = func() {
+		if err := health.Touch(healthFile); err != nil {
+			log.Warn("could not update health heartbeat file", "path", healthFile, "err", err)
+		}
+	}
+	defer health.Remove(healthFile)
 	log.Info("starting LiveKit agent worker", "agent_name", agentName)
 	_ = w.Run(ctx)
 	return 0
