@@ -22,9 +22,14 @@ go build -o bin/aireceptionist ./cmd/aireceptionist
 ./bin/aireceptionist demo                 # all scenarios
 ./bin/aireceptionist demo --scenario booking -v
 ./bin/aireceptionist demo --out ./runtime/demo
+./bin/aireceptionist demo --tui           # Bubble Tea progress view (terminal only)
 ```
 
 Scenarios: `message`, `faq-transfer`, `dtmf-menu`, `intake-keypad-packet`, `booking`. Each runs a scripted call through the real session engine with a mock model, mock phone transport, in-memory email and a mock calendar. It writes messages, intakes, transcripts and sent emails under the output directory (a temp dir by default) and exits non-zero if a check fails.
+
+By default every command prints plain lines, with light color only when stdout is a terminal and `NO_COLOR` is not set. The Bubble Tea UI is opt-in with the global `--tui` flag (or `tui: true` in the app config file, or `AIRECEPTIONIST_TUI=true`). If `--tui` is set but stdout is not a terminal, a warning is printed to stderr and plain output is used. Exit codes are the same in every mode.
+
+The CLI uses Cobra, so every command has `--help`, and `aireceptionist completion bash|zsh|fish|powershell` prints a shell completion script. Running `aireceptionist` with no command exits 2, as before.
 
 Other offline commands:
 
@@ -46,6 +51,63 @@ Other offline commands:
 go build -o bin/aireceptionist ./cmd/aireceptionist
 ./bin/aireceptionist serve
 ```
+
+### Background mode
+
+```bash
+./bin/aireceptionist serve --detach     # or -d: returns once the background server has started
+./bin/aireceptionist status             # running or not, PID, uptime, log path (exit 1 if not running)
+./bin/aireceptionist stop               # SIGTERM, waits up to --timeout (default 30s) for calls to drain
+./bin/aireceptionist stop --force       # SIGKILL if it is still running after the timeout
+```
+
+`--detach` starts the server in a new session with stdin from `/dev/null` and stdout and stderr appended to the log file, writes a PID file, prints the PID and log path, and returns. Defaults are `runtime/aireceptionist.pid` and `runtime/aireceptionist.log`; change them with `--pid-file`/`--log-file`, `AIRECEPTIONIST_PID_FILE`/`AIRECEPTIONIST_LOG_FILE`, or `pid_file`/`log_file` in the app config file. Paths are resolved to absolute paths before the background process starts. Starting refuses if a live process is recorded in the PID file. The PID file also stores the process start time, so a reused PID is treated as stale. The background server removes its PID file when it exits cleanly; `stop` and `serve --detach` remove stale PID files. `stop` sends SIGTERM, which triggers the same graceful shutdown and job drain (up to 30 s) as Ctrl+C. Background mode is Unix only (macOS and Linux).
+
+### App settings
+
+App settings (not business YAML files) are resolved in this order, highest first:
+
+1. command-line flags
+2. environment variables
+3. a `.env` file in the working directory, which only sets variables that are not already in the environment
+4. the app config file given with `--config`, or `./aireceptionist.yaml` if it exists
+5. built-in defaults
+
+| Setting | Flag | Environment variable | Config file key | Default |
+|---|---|---|---|---|
+| Business config directory | `--config-dir` | `AIRECEPTIONIST_CONFIG_DIR` | `config_dir` | `configs/businesses` |
+| Secrets directory (`booking setup`) | `--secrets-dir` | `AIRECEPTIONIST_SECRETS_DIR` | `secrets_dir` | `secrets` |
+| Bubble Tea UI | `--tui` | `AIRECEPTIONIST_TUI` | `tui` | `false` |
+| PID file | `--pid-file` | `AIRECEPTIONIST_PID_FILE` | `pid_file` | `runtime/aireceptionist.pid` |
+| Log file | `--log-file` | `AIRECEPTIONIST_LOG_FILE` | `log_file` | `runtime/aireceptionist.log` |
+| Business selection | | `RECEPTIONIST_CONFIG` | `receptionist_config` | first YAML alphabetically |
+| LiveKit connection | | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | `livekit_url`, `livekit_api_key`, `livekit_api_secret` | |
+| Agent name | | `RECEPTIONIST_AGENT_NAME` | `agent_name` | `receptionist` |
+
+Business YAML files keep their own loader, `${VAR}` expansion and validation. Business selection is unchanged: job metadata `config`, then `RECEPTIONIST_CONFIG`, then the first YAML alphabetically. A `receptionist_config` in the app config file only applies when `RECEPTIONIST_CONFIG` is not set in the environment or `.env`. Do not put secrets in a committed app config file; no command prints setting values.
+
+### Service install (optional)
+
+To start the server automatically and restart it after a failure, install an optional service. Use only one of this and `serve --detach` at a time.
+
+```bash
+./bin/aireceptionist service install --dry-run   # show the file and target path; writes nothing
+./bin/aireceptionist service install             # write the file and print the command to load it
+./bin/aireceptionist service install --now       # write the file, then load and start it
+./bin/aireceptionist service status
+./bin/aireceptionist service uninstall           # --dry-run shows what would be removed
+```
+
+Run these commands from the directory the server normally runs in. The service runs `serve` in the foreground under the service manager, with absolute paths to the binary and working directory. Pass `--config` and `--config-dir` to `service install` to pass them through; an existing `./aireceptionist.yaml` is passed through automatically. Use `--working-dir` to choose another working directory and `--log-file` to choose the log file. Keep the binary where it is, or re-run `service install` after moving it.
+
+- **macOS:** writes a LaunchAgent to `~/Library/LaunchAgents/com.apexnerdlabs.aireceptionist.plist` with `RunAtLoad` and `KeepAlive`. Change the label with `--label`. Load it with `launchctl bootstrap gui/$UID ~/Library/LaunchAgents/com.apexnerdlabs.aireceptionist.plist`.
+- **Linux:** writes a systemd user unit to `~/.config/systemd/user/aireceptionist.service` with `Restart=on-failure`. To keep a user service running when you are not logged in, run `loginctl enable-linger $USER`. Use `--system` as root to write `/etc/systemd/system/aireceptionist.service`; add `--user NAME` to run that system service as a non-root user. Both write logs to the configured log file.
+- **Windows:** not supported.
+
+The service file contains only paths, never credentials or copied environment variables. Store credentials in `.env` in the working directory or in the app config file. On Linux the unit also references the working directory's `.env` with an optional `EnvironmentFile=-...` line; `--env-file` selects a different file.
+
+Generated files carry a marker comment. `service install` refuses to overwrite an unmarked file unless you pass `--force`, and `service uninstall` removes only marked files. Uninstalling keeps the log file.
+
 
 Daily model check (schedule with cron or a timer):
 

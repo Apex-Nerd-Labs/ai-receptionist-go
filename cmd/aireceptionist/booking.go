@@ -2,8 +2,8 @@ package main
 
 import (
 	"context"
-	"flag"
 	"fmt"
+	"github.com/spf13/cobra"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -31,33 +31,16 @@ func openBrowser(u string) {
 	_ = cmd.Start()
 }
 
-// cmdBooking implements: booking setup <business> (upstream python -m receptionist.booking setup).
-func cmdBooking(args []string) int {
-	if len(args) == 0 || args[0] != "setup" {
-		fmt.Fprintln(os.Stderr, "usage: aireceptionist booking setup <business> [--config-dir DIR] [--secrets-dir DIR] [--no-browser]")
-		return 2
-	}
-	fs := flag.NewFlagSet("booking setup", flag.ExitOnError)
-	dir := fs.String("config-dir", defaultConfigDir, "config directory")
-	secrets := fs.String("secrets-dir", "secrets", "secrets directory")
-	noBrowser := fs.Bool("no-browser", false, "do not try to open a browser; print the URL instead")
-	var business string
-	rest := args[1:]
-	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
-		business, rest = rest[0], rest[1:]
-	}
-	_ = fs.Parse(rest)
-	if business == "" && fs.NArg() > 0 {
-		business = fs.Arg(0)
-	}
+// runBookingSetup implements: booking setup <business> (upstream python -m receptionist.booking setup).
+func runBookingSetup(business, dir, secrets string, noBrowser bool, cmd *cobra.Command) int {
 	if !businessSlug.MatchString(business) {
 		fmt.Fprintf(os.Stderr, "invalid business slug %q: must match %s\n", business, businessSlug.String())
 		return 2
 	}
-	configPath := filepath.Join(*dir, business+".yaml")
+	configPath := filepath.Join(dir, business+".yaml")
 	if _, err := os.Stat(configPath); err != nil {
 		var names []string
-		paths, _ := filepath.Glob(filepath.Join(*dir, "*.yaml"))
+		paths, _ := filepath.Glob(filepath.Join(dir, "*.yaml"))
 		for _, p := range paths {
 			names = append(names, strings.TrimSuffix(filepath.Base(p), ".yaml"))
 		}
@@ -65,7 +48,7 @@ func cmdBooking(args []string) int {
 		fmt.Fprintf(os.Stderr, "business config not found: %s. Available businesses: %v\n", configPath, names)
 		return 2
 	}
-	sdir := filepath.Join(*secrets, business)
+	sdir := filepath.Join(secrets, business)
 	if err := os.MkdirAll(sdir, 0o700); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -88,7 +71,7 @@ func cmdBooking(args []string) int {
 	fmt.Printf("Starting OAuth flow for %s...\nSign in with the Google account whose calendar should be used for booking.\n\n", business)
 	path, err := booking.RunOAuthSetup(ctx, booking.SetupOptions{Client: client, TokenOut: tokenFile, OnURL: func(u string) {
 		fmt.Printf("Open this URL to authorize:\n\n%s\n\nWaiting for the browser redirect...\n", u)
-		if !*noBrowser {
+		if !noBrowser {
 			openBrowser(u)
 		}
 	}})
