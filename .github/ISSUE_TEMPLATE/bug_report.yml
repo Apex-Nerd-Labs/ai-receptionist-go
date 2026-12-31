@@ -1,0 +1,96 @@
+name: Bug report
+description: Report a problem with the Go AI receptionist
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not include API keys, credentials, caller phone numbers, recordings, transcripts, or other caller data.** Redact everything before submitting.
+        Report security vulnerabilities privately; see the security reporting link on the new issue page.
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: "The release version, or the commit from `git rev-parse HEAD`."
+      placeholder: ef0b0ac
+    validations:
+      required: true
+  - type: input
+    id: go-version
+    attributes:
+      label: Go version
+      description: "Output of `go version`."
+      placeholder: go version go1.27.3 darwin/arm64
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      description: OS, version, and architecture.
+      placeholder: macOS 15, arm64
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options:
+        - Demo (offline mock mode)
+        - Real calls (serve)
+        - Other offline command
+    validations:
+      required: true
+  - type: textarea
+    id: livekit-sip
+    attributes:
+      label: LiveKit and SIP setup
+      description: Say whether you use LiveKit Cloud or a self-hosted server (include the version if known), and name your SIP trunk provider. Enter "Not applicable" for demo mode. Do not include keys or phone numbers.
+    validations:
+      required: true
+  - type: textarea
+    id: business-yaml
+    attributes:
+      label: Business YAML snippet
+      description: "Optional. Remove all secrets before pasting. Never paste keys, passwords, webhook URLs that contain credentials, caller data, or real phone numbers and email addresses. Use environment variable references such as ${VAR} for secrets."
+      render: yaml
+    validations:
+      required: false
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the command and, for demo mode, the scenario.
+      placeholder: |
+        1. Run ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Optional. Redact API keys, tokens, passwords, caller phone numbers, names, transcripts, and any other caller data before pasting.
+      render: shell
+    validations:
+      required: false
+  - type: checkboxes
+    id: redaction
+    attributes:
+      label: Redaction
+      options:
+        - label: I removed all secrets and caller data from this report, including attachments.
+          required: true

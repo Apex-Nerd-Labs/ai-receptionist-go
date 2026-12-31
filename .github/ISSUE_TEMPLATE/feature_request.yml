@@ -1,0 +1,43 @@
+name: Feature request
+description: Suggest a feature or improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What problem are you trying to solve? Do not include secrets or caller data.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Describe what you would like to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Other approaches or workarounds you have considered.
+    validations:
+      required: false
+  - type: dropdown
+    id: parity
+    attributes:
+      label: Relation to upstream or PARITY.md
+      description: Is this a feature of the upstream project (kirklandsig/AIReceptionist), or does it relate to a row in PARITY.md?
+      options:
+        - Related to an upstream feature or PARITY.md
+        - New feature, not in upstream
+    validations:
+      required: true
+  - type: textarea
+    id: parity-details
+    attributes:
+      label: Upstream or PARITY.md details
+      description: If related, link the upstream feature or name the PARITY.md row.
+    validations:
+      required: false
