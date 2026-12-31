@@ -1,0 +1,17 @@
+# Keep secrets, runtime data and local build output out of the build context.
+.git
+.github
+.env
+.env.*
+!.env.example
+secrets/
+messages/
+transcripts/
+recordings/
+intakes/
+runtime/
+original/
+bin/
+dist/
+prebuilt/
+.prebuilt-ok/
