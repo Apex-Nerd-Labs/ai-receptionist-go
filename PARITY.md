@@ -26,6 +26,7 @@ Status: **ported** = implemented and covered by automated tests or the demo smok
 | 20 | Realtime error recovery, reasoning effort, output token cap | `recoverRealtime`, session config | ported |
 | - | Business YAML compatibility, `${VAR}` interpolation | `internal/config`; both example YAMLs load | ported |
 | - | `.env` loading | CLI dotenv loader | ported |
+| - | CLI framework | Cobra commands, Viper app settings, optional Bubble Tea UI, `serve --detach`/`status`/`stop` (new in Go port) | added |
 | - | Mock/demo mode | `aireceptionist demo` (new in Go port) | added |
 | - | `booking setup` interactive Google OAuth | `aireceptionist booking setup <business>`: loopback redirect, PKCE, state check, token file 0600; tested against fake redirect and token endpoints | ported |
 | - | `voice setup` Codex OAuth | not ported | not ported (deprecated upstream, broken since 2026-06-03) |

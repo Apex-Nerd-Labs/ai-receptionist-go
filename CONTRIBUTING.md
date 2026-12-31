@@ -31,7 +31,11 @@ pkg-config (`pkgconf` on macOS) lets cgo find these libraries. Building with `CG
 go build -o bin/aireceptionist ./cmd/aireceptionist
 ./bin/aireceptionist demo                 # all scenarios
 ./bin/aireceptionist demo --scenario booking -v
+./bin/aireceptionist demo --tui           # Bubble Tea progress view (terminal only)
+./bin/aireceptionist demo --help          # flags for any command
 ```
+
+The CLI is built with Cobra (`cmd/aireceptionist/cli.go`), app settings are loaded with Viper (`settings.go`), and terminal output uses Lip Gloss and Bubble Tea (`ui.go`). Background-mode commands are `serve --detach`, `status` and `stop` (`daemon_unix.go`). See the README for settings precedence.
 
 The demo needs no keys, no network, and places no calls. Scenarios are `message`, `faq-transfer`, `dtmf-menu`, `intake-keypad-packet`, and `booking`. It writes its output to a temporary directory by default (or the directory given with `--out`) and exits non-zero if a check fails.
 
