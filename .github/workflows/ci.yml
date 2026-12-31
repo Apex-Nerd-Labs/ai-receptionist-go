@@ -74,6 +74,7 @@ jobs:
       - name: Snapshot build for this runner (native linux/amd64)
         env:
           GORELEASER_PREINSTALLED: "1"
+          RELEASE_BUILD_SNAPSHOT: "1"
         run: |
           scripts/release-build.sh linux amd64
           export RELEASE_CGO_ENABLED=0 GORELEASER_TARGETS=linux/amd64
@@ -148,7 +149,8 @@ jobs:
           fi
           /bin/bash scripts/release-build.sh darwin arm64
           ./prebuilt/darwin_arm64/aireceptionist version
-          go version -m prebuilt/darwin_arm64/aireceptionist | grep 'CGO_ENABLED=1'
+          go version -m prebuilt/darwin_arm64/aireceptionist > "$RUNNER_TEMP/buildinfo"
+          grep 'CGO_ENABLED=1' "$RUNNER_TEMP/buildinfo"
       - name: Tagged build with macOS bash
         run: |
           git clone --quiet --no-tags . "$RUNNER_TEMP/tagged"
@@ -156,9 +158,11 @@ jobs:
           # A tag in this temporary clone makes the script use its empty-array path.
           git tag v0.0.1
           /bin/bash scripts/release-build.sh darwin arm64
-          ./prebuilt/darwin_arm64/aireceptionist version
-          ./prebuilt/darwin_arm64/aireceptionist version | grep 'aireceptionist 0.0.1'
-          go version -m prebuilt/darwin_arm64/aireceptionist | grep 'CGO_ENABLED=1'
+          ./prebuilt/darwin_arm64/aireceptionist version > "$RUNNER_TEMP/version"
+          cat "$RUNNER_TEMP/version"
+          grep 'aireceptionist 0.0.1' "$RUNNER_TEMP/version"
+          go version -m prebuilt/darwin_arm64/aireceptionist > "$RUNNER_TEMP/buildinfo"
+          grep 'CGO_ENABLED=1' "$RUNNER_TEMP/buildinfo"
       - name: Check hooks and formatting script
         run: |
           /bin/bash scripts/check-gofmt.sh
