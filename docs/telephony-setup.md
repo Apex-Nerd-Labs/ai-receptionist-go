@@ -152,7 +152,8 @@ true BYOC product; their Elastic SIP Trunk is Path A.
    The AIReceptionist CallerID resolver handles both via the
    `sip.phoneNumber`, `sip.fromUser`, `sip.from`, and `sip_<digits>`
    identity fallback chain. If your carrier emits a shape we haven't seen,
-   open an issue with the `agent.callerid` log lines.
+   open an issue listing the SIP participant attribute names (with the caller's
+   personal information removed).
 
 ### Pros
 
@@ -346,3 +347,7 @@ inbound trunk matches.
   configuration: usually the original caller's number, sometimes your
   trunk's outbound caller ID. Verify the behavior with a test call
   before going live.
+
+---
+
+_Adapted from [kirklandsig/AIReceptionist](https://github.com/kirklandsig/AIReceptionist) (AGPL-3.0) at `af66c9f`; modified for the Go port._

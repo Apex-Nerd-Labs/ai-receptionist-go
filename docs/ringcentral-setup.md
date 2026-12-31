@@ -12,7 +12,7 @@ answer as another ring-group member.
 Throughout this guide, `<slug>` is a placeholder for whichever business
 slug the operator picks (e.g. `acme-law`, `example-workers-comp`, etc.).
 Any concrete examples use `example-workers-comp` to match the tracked
-template at `config/businesses/example-workers-comp.yaml`.
+template at `configs/businesses/example-workers-comp.yaml`.
 
 ---
 
@@ -26,7 +26,7 @@ Caller
   -> Twilio AI bridge DID rings
   -> Twilio SIP trunk forwards to LiveKit SIP
   -> LiveKit dispatch rule starts agentName=receptionist, metadata={"config":"<slug>"}
-  -> AIReceptionist loads local config/businesses/<slug>.yaml and answers
+  -> AIReceptionist loads local configs/businesses/<slug>.yaml and answers
 ```
 
 RingCentral should use normal simultaneous ringing / first-answer-wins
@@ -42,8 +42,8 @@ Twilio leg. If Twilio/AI answers first, the AI handles the call.
 - LiveKit Cloud project with SIP enabled.
 - AIReceptionist deployed with `RECEPTIONIST_AGENT_NAME=receptionist` or
   the default unset value.
-- Local `config/businesses/<slug>.yaml` copied from
-  `config/businesses/example-workers-comp.yaml` and populated with real
+- Local `configs/businesses/<slug>.yaml` copied from
+  `configs/businesses/example-workers-comp.yaml` and populated with real
   claims-rep transfer numbers, real intake email, and real sender
   credentials.
 - Email sender env var configured. The tracked template uses
@@ -59,11 +59,10 @@ Twilio leg. If Twilio/AI answers first, the AI handles the call.
 Create the local config from the tracked template:
 
 ```bash
-cp config/businesses/example-workers-comp.yaml config/businesses/<slug>.yaml
+cp configs/businesses/example-workers-comp.yaml configs/businesses/<slug>.yaml
 ```
 
-`<slug>.yaml` is gitignored by design so tenant-specific rep names, DIDs,
-intake emails, and sender settings stay local.
+Unlike upstream, the Go repository does not automatically ignore custom business YAML files. Do not commit `<slug>.yaml` if it contains tenant-specific rep names, DIDs, intake emails or sender settings; add it to `.gitignore` or `.git/info/exclude`.
 
 Defaults in the tracked template (override per tenant):
 
@@ -87,13 +86,13 @@ tenant expose a dialable URI for those extensions.
 Run the agent locally against this config:
 
 ```bash
-RECEPTIONIST_CONFIG=<slug> python -m receptionist.agent dev
+RECEPTIONIST_CONFIG=<slug> aireceptionist serve
 ```
 
 For LiveKit Playground-only testing without named dispatch, use:
 
 ```bash
-RECEPTIONIST_AGENT_NAME="" RECEPTIONIST_CONFIG=<slug> python -m receptionist.agent dev
+RECEPTIONIST_AGENT_NAME="" RECEPTIONIST_CONFIG=<slug> aireceptionist serve
 ```
 
 ---
@@ -200,7 +199,7 @@ prompt on every call.
 
 ## 6. Validation Checklist
 
-- Start worker with default agent name: `python -m receptionist.agent start`.
+- Start worker with default agent name: `aireceptionist serve`.
 - Confirm worker logs show it registered as `receptionist`.
 - Confirm LiveKit dispatch metadata is `{"config":"<slug>"}`.
 - Call the Twilio DID directly; the agent should answer with no AI or
@@ -233,3 +232,7 @@ prompt on every call.
 - Decide whether recordings stay local or move to S3/R2 for retention
   and backup. **LiveKit Cloud rejects local-file recording egress**; if
   recording on LiveKit Cloud, you must use S3-compatible storage.
+
+---
+
+_Adapted from [kirklandsig/AIReceptionist](https://github.com/kirklandsig/AIReceptionist) (AGPL-3.0) at `af66c9f`; modified for the Go port._

@@ -5,6 +5,19 @@ All notable changes to the AI Receptionist project will be documented in this fi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+> This is the historical changelog of the upstream Python project through version 0.3.0 (commit `af66c9f`). Entries, commands and file paths below are kept as upstream recorded them. For the Go port, see [PARITY.md](../PARITY.md) and [DECISIONS.md](../DECISIONS.md). Use the following current commands in place of the Python commands mentioned below:
+
+| Upstream command or path | Go equivalent |
+|---|---|
+| `python -m receptionist.agent start` / `dev` | `aireceptionist serve` |
+| `python -m receptionist.model_check` | `aireceptionist model-check` |
+| `python -m receptionist.retention sweep` | `aireceptionist retention sweep` |
+| `python -m receptionist.messaging list-failures` | `aireceptionist messages list-failures` |
+| `python -m receptionist.booking setup <business>` | `aireceptionist booking setup <business>` |
+| `python -m pytest` | `go test ./...` |
+| `config/businesses/` | `configs/businesses/` |
+| `receptionist/` | `cmd/aireceptionist/` and `internal/` |
+
 ---
 
 ## [Unreleased]
@@ -719,3 +732,7 @@ Initial release of the AI Receptionist.
 - `HANDOFF.md` — comprehensive project handoff document
 - `documentation/index.md` — documentation landing page
 - `documentation/architecture.md` — system architecture and design decisions
+
+---
+
+_Adapted from [kirklandsig/AIReceptionist](https://github.com/kirklandsig/AIReceptionist) (AGPL-3.0) at `af66c9f`; modified for the Go port._

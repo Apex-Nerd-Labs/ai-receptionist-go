@@ -2,7 +2,7 @@
 
 This project is a Go port of [kirklandsig/AIReceptionist](https://github.com/kirklandsig/AIReceptionist) 0.3.0, originally written in Python by kirklandsig and contributors. It is an AI phone receptionist: a LiveKit agent worker that talks to callers through the OpenAI Realtime API. The Go module is `github.com/apex-nerd-labs/ai-receptionist-go`.
 
-The CLI is in `cmd/aireceptionist/`, and the rest of the code is in `internal/`. See [README.md](README.md) for usage, [PARITY.md](PARITY.md) for feature status, and [DECISIONS.md](DECISIONS.md) for design decisions. [PLAN.md](PLAN.md) and [PROGRESS.md](PROGRESS.md) record the original rewrite.
+The CLI is in `cmd/aireceptionist/`, and the rest of the code is in `internal/`. See [README.md](README.md) for usage, the [Development Guide](docs/development-guide.md) and [Architecture](docs/architecture.md) for development details, [PARITY.md](PARITY.md) for feature status, and [DECISIONS.md](DECISIONS.md) for design decisions. [PLAN.md](PLAN.md) and [PROGRESS.md](PROGRESS.md) record the original rewrite.
 
 ## Prerequisites
 
@@ -56,7 +56,7 @@ go test ./...
 go test -race ./...
 ```
 
-Add tests for new behavior and bug fixes.
+Add tests for new behavior and bug fixes. See [Adding a New Function Tool](docs/development-guide.md#adding-a-new-function-tool) and [Adding a New Configuration Field](docs/development-guide.md#adding-a-new-configuration-field).
 
 ### LiveKit integration test (optional)
 
@@ -97,7 +97,7 @@ The repository has no separate linter, Makefile, or CI workflow. Run these check
 
 ## Adding a business YAML
 
-1. Copy `configs/businesses/example-dental.yaml` or `configs/businesses/example-workers-comp.yaml` to `configs/businesses/<name>.yaml` and edit it. Keep the upstream YAML schema unchanged. Top-level keys must start at column 0.
+1. Copy `configs/businesses/example-dental.yaml` or `configs/businesses/example-workers-comp.yaml` to `configs/businesses/<name>.yaml` and edit it. Keep the upstream YAML schema unchanged (see the [Configuration Reference](docs/configuration-reference.md)). Top-level keys must start at column 0.
 2. Reference credentials as environment variables (`${VAR}`), and add any new variable name to `.env.example` without a value. Put credential files in `secrets/`.
 3. Validate it:
 
@@ -114,7 +114,7 @@ Do not commit a real business's private configuration. Only commit examples with
 - Keep the LiveKit and business YAML behavior compatible with upstream unless a change is intentional.
 - Update [PARITY.md](PARITY.md) when a change affects a feature: add a row for a new feature (mark features not in upstream as `added`), or update the status (`ported`, `partial`, `not ported`) and implementation details.
 - Update [DECISIONS.md](DECISIONS.md) when you make or change a design decision, and explain why.
-- Update [README.md](README.md) for user-facing changes and `.env.example` when environment variables change.
+- Update [README.md](README.md) and the relevant guide in [docs/](docs/README.md) for user-facing changes, and `.env.example` when environment variables change.
 
 ## Secrets and caller data
 
@@ -126,4 +126,4 @@ Report security vulnerabilities through [private vulnerability reporting](https:
 
 ## License
 
-This project is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0), the same as upstream. See [LICENSE](LICENSE) and [NOTICE](NOTICE). By submitting a contribution, you agree that it is licensed under AGPL-3.0. Keep the upstream attribution in `NOTICE`.
+This project is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0), the same as upstream. See [LICENSE](LICENSE) and [NOTICE](NOTICE). By submitting a contribution, you agree that it is licensed under AGPL-3.0. Keep the upstream attribution in `NOTICE` and in [docs/](docs/README.md).

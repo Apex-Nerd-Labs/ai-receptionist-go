@@ -1,6 +1,16 @@
 # AI Receptionist — Documentation
 
-An open-source, high-fidelity AI phone receptionist built on the **OpenAI Realtime API** (speech-to-speech) and the **LiveKit Agents SDK** (Python). Designed for small businesses — dental offices, law firms, medical clinics, and more — that need reliable inbound call handling with FAQ answering, call transfers, and message taking.
+> These documents are adapted from the documentation of [kirklandsig/AIReceptionist](https://github.com/kirklandsig/AIReceptionist) at upstream commit `af66c9f` ([full commit](https://github.com/kirklandsig/AIReceptionist/tree/af66c9f38d3e6e50bedaa320f65f9e1fc0bcd6e2)), licensed under AGPL-3.0. They have been modified for the Go port. See [LICENSE](../LICENSE), [NOTICE](../NOTICE) and [PARITY.md](../PARITY.md) for features that differ or were left out.
+
+Run the commands in these documents from the repository root after building the binary:
+
+```bash
+go build -o bin/aireceptionist ./cmd/aireceptionist
+```
+
+The examples below call `aireceptionist`, which assumes the binary is on your `PATH`; otherwise use `./bin/aireceptionist`. All commands accept the global flags `--config` (app config file, default `./aireceptionist.yaml` if present) and `--tui` (optional terminal UI). See the [project README](../README.md#app-settings) for settings precedence.
+
+An open-source, high-fidelity AI phone receptionist built on the **OpenAI Realtime API** (speech-to-speech) and **LiveKit**, implemented in Go. Designed for small businesses — dental offices, law firms, medical clinics, and more — that need reliable inbound call handling with FAQ answering, call transfers, and message taking.
 
 ---
 
@@ -11,7 +21,7 @@ Traditional IVR systems frustrate callers with rigid menus. Human receptionists 
 - **Natural conversation** — powered by OpenAI's speech-to-speech Realtime API, callers interact with a human-sounding voice, not a robotic menu.
 - **Config-driven** — every aspect of the receptionist's behavior (greeting, personality, hours, FAQs, routing) is defined in a single YAML file. No code changes needed.
 - **Multi-business** — run one deployment that serves multiple businesses, each with its own configuration and phone number.
-- **Open-source** — AGPL-3.0 licensed, extensible, and built on well-supported foundations (LiveKit, OpenAI, Pydantic).
+- **Open-source** — AGPL-3.0 licensed, extensible, and built on well-supported foundations (LiveKit, OpenAI, Go).
 
 ---
 
@@ -21,7 +31,7 @@ Traditional IVR systems frustrate callers with rigid menus. Human receptionists 
 |----------|-------------|
 | [Architecture](architecture.md) | How the system works end-to-end: call flow, component responsibilities, data model, and design decisions. |
 | [Configuration Reference](configuration-reference.md) | Complete reference for the YAML business configuration file — every field, every validation rule, every default. |
-| [ChatGPT OAuth Setup](chatgpt-oauth-setup.md) | **Deprecated / no longer functional.** This path used a ChatGPT/Codex login token for OpenAI Realtime. The GA Realtime API no longer accepts ChatGPT/Codex OAuth tokens — use a standard OpenAI API key (`sk-...`) instead. Kept for historical reference only. |
+| [ChatGPT OAuth Setup](chatgpt-oauth-setup.md) | **Not ported.** Upstream's deprecated ChatGPT/Codex login path. Use a standard OpenAI API key. |
 | [Deployment Guide](deployment-guide.md) | Step-by-step instructions for deploying with LiveKit Cloud or self-hosted LiveKit, including SIP trunk setup with Twilio and Telnyx. |
 | [Telephony Setup](telephony-setup.md) | Trade-offs between porting your number to a SIP trunk provider (Path A), bringing your own carrier via BYOC (Path B), and keeping a copper landline via an FXS gateway + on-prem PBX (Path C). |
 | [RingCentral + Twilio Setup](ringcentral-setup.md) | Reception-group deployment using a Twilio DID as the RingCentral external member and LiveKit SIP bridge. |
@@ -30,6 +40,8 @@ Traditional IVR systems frustrate callers with rigid menus. Human receptionists 
 | [Intake Setup](intakes-setup.md) | Configure structured new-client intakes by phone, including per-case-type question scripts, Spanish-language calls, intake email delivery, and optional post-intake packet emails. |
 | [Troubleshooting](troubleshooting.md) | Common issues, error messages, and their solutions. |
 | [Multi-Business Setup](multi-business-setup.md) | How to run a single deployment that handles calls for multiple businesses with different phone numbers and configurations. |
+| [Google Calendar Setup](google-calendar-setup.md) | Configure Google Calendar appointment booking with a service account or OAuth. |
+| [Changelog](changelog.md) | History of the upstream project through version 0.3.0. |
 
 ---
 
@@ -37,27 +49,26 @@ Traditional IVR systems frustrate callers with rigid menus. Human receptionists 
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/your-org/ai-receptionist.git
-cd ai-receptionist
+git clone https://github.com/Apex-Nerd-Labs/ai-receptionist-go.git
+cd ai-receptionist-go
 
-# 2. Create and activate a virtual environment
-python -m venv .venv
-source .venv/bin/activate        # Linux/macOS
-.venv\Scripts\activate           # Windows
+# 2. Build
+go build -o bin/aireceptionist ./cmd/aireceptionist
 
-# 3. Install dependencies
-pip install -e .
+# 3. Try the offline demo (no keys needed)
+./bin/aireceptionist demo
 
 # 4. Configure environment variables
 cp .env.example .env
 # Edit .env with your LiveKit and OpenAI credentials
 
 # 5. Create your business config
-cp config/businesses/example-dental.yaml config/businesses/my-business.yaml
+cp configs/businesses/example-dental.yaml configs/businesses/my-business.yaml
 # Edit my-business.yaml to match your business
 
-# 6. Run the agent in development mode
-python -m receptionist.agent dev
+# 6. Validate and run
+./bin/aireceptionist config check configs/businesses/my-business.yaml
+RECEPTIONIST_CONFIG=my-business ./bin/aireceptionist serve
 ```
 
 See the [Deployment Guide](deployment-guide.md) for production setup and the [Configuration Reference](configuration-reference.md) for full config details.
@@ -69,9 +80,8 @@ See the [Deployment Guide](deployment-guide.md) for production setup and the [Co
 | Component | Technology | Role |
 |-----------|-----------|------|
 | Voice AI | OpenAI Realtime API | Speech-to-speech conversation (no separate STT/TTS) |
-| Agent Framework | LiveKit Agents SDK (Python) | Agent lifecycle, session management, SIP integration |
-| Noise Cancellation | LiveKit Noise Cancellation Plugin | BVCTelephony (SIP) / BVC (WebRTC) noise suppression |
-| Configuration | Pydantic + PyYAML | Typed config models with validation |
+| Agent Worker | Go (`internal/livekit`, `internal/session`) | LiveKit agent worker protocol, call sessions, SIP integration |
+| Configuration | Go structs + `gopkg.in/yaml.v3`; Cobra and Viper for app settings | Typed business config with validation; CLI and app settings |
 | Transport | LiveKit Server + SIP | WebRTC-based media transport with PSTN bridging |
 | SIP Trunking | Twilio / Telnyx | Connects PSTN phone numbers to LiveKit |
 
@@ -90,51 +100,35 @@ See the [Deployment Guide](deployment-guide.md) for production setup and the [Co
 
 ## Requirements
 
-- **Python 3.11+** (tested on 3.14.2, Windows 11)
+- **Go 1.27.3+**. Real calls need cgo and libopus, libopusfile and libsoxr development libraries: `brew install pkgconf opus opusfile libsoxr` on macOS, or `sudo apt install gcc libopus-dev libopusfile-dev libsoxr-dev` on Debian/Ubuntu. Offline commands and `demo` also build with `CGO_ENABLED=0`.
 - **LiveKit Server** — Cloud account or self-hosted instance
-- **OpenAI auth** — an OpenAI API key (`sk-...`) with Realtime API access. (The former [ChatGPT OAuth](chatgpt-oauth-setup.md) path through Codex CLI is deprecated and no longer works with the GA Realtime API.)
+- **OpenAI auth** — an OpenAI API key (`sk-...`) with Realtime API access. (The upstream [ChatGPT OAuth](chatgpt-oauth-setup.md) path is not ported.)
 - **SIP Trunk** — Twilio or Telnyx account for phone number connectivity
 
 ---
 
 ## Project Structure
 
-```
-AIReceptionist/
+```text
+ai-receptionist-go/
 ├── README.md                         # Project readme
-├── pyproject.toml                    # Build config and dependencies
+├── go.mod, go.sum                    # Go module and dependencies
 ├── .env.example                      # Environment variable template
-├── receptionist/
-│   ├── __init__.py
-│   ├── agent.py                      # Core agent logic and entry point
-│   ├── config.py                     # Pydantic configuration models
-│   ├── prompts.py                    # System prompt construction
-│   ├── lifecycle.py                  # Per-call finalization
-│   ├── info_packets.py               # Caller-facing packet email helper
-│   ├── model_check.py                # Daily OpenAI model check
-│   ├── messaging/                    # Message delivery channels
-│   ├── email/                        # Email senders/templates
-│   ├── booking/                      # Calendar booking
-│   ├── intakes/                      # Structured intake models + storage
-│   ├── recording/                    # Recording helpers
-│   ├── retention/                    # Retention sweeper
-│   └── transcript/                   # Transcript capture/writing
-├── config/businesses/
-│   └── example-dental.yaml           # Example business configuration
-└── tests/                            # Test suite
-    ├── test_config.py                # Config model tests
-    ├── test_prompts.py               # Prompt generation tests
-    ├── messaging/                    # Message channel tests
-    ├── email/                        # Email tests
-    ├── booking/                      # Calendar tests
-    └── transcript/                   # Transcript tests
+├── cmd/aireceptionist/               # CLI and worker entry point
+├── internal/                         # Session engine, LiveKit, Realtime, config, delivery
+├── configs/businesses/
+│   ├── example-dental.yaml           # Example business configuration
+│   └── example-workers-comp.yaml     # Example intake business configuration
+└── docs/                             # This documentation
 ```
+
+Tests are `*_test.go` files next to the code they test. See [Architecture](architecture.md) for the internal packages.
 
 ---
 
 ## License
 
-This project is open-source. See the LICENSE file in the repository root for details.
+This project is open-source. See the [LICENSE](../LICENSE) file in the repository root for details.
 
 ---
 
@@ -142,4 +136,4 @@ This project is open-source. See the LICENSE file in the repository root for det
 
 - **Issues**: Open a GitHub issue for bugs or feature requests.
 - **Discussions**: Use GitHub Discussions for questions and ideas.
-- **Contributing**: See the [Development Guide](development-guide.md) for contribution guidelines.
+- **Contributing**: See the [Development Guide](development-guide.md) and [CONTRIBUTING.md](../CONTRIBUTING.md) for contribution guidelines.

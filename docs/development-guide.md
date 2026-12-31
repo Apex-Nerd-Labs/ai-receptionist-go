@@ -11,10 +11,10 @@ This guide covers local development setup, running the project, testing, code or
 - [Running the Agent Locally](#running-the-agent-locally)
 - [Testing](#testing)
 - [Code Organization](#code-organization)
-  - [config.py](#configpy)
-  - [prompts.py](#promptspy)
-  - [messaging/](#messaging)
-  - [agent.py](#agentpy)
+  - [internal/config](#internalconfig)
+  - [internal/prompt](#internalprompt)
+  - [internal/messaging](#internalmessaging)
+  - [Worker and session](#worker-and-session)
 - [Adding a New Function Tool](#adding-a-new-function-tool)
 - [Adding a New Configuration Field](#adding-a-new-configuration-field)
 - [Coding Standards](#coding-standards)
@@ -29,55 +29,54 @@ This guide covers local development setup, running the project, testing, code or
 ### Step 1: Clone the Repository
 
 ```bash
-git clone https://github.com/your-org/ai-receptionist.git
-cd ai-receptionist
+git clone https://github.com/Apex-Nerd-Labs/ai-receptionist-go.git
+cd ai-receptionist-go
 ```
 
-### Step 2: Verify Python Version
+### Step 2: Verify Go Version
 
-Python 3.11 or later is required. The project has been tested on Python 3.14.2 (Windows 11).
+Go 1.27.3 or later is required, as specified in `go.mod`.
 
 ```bash
-python --version
-# Python 3.11.x or later
+go version
 ```
 
-### Step 3: Create a Virtual Environment
+### Step 3: Install Audio Build Dependencies
+
+Real calls use cgo with libopus, libopusfile and libsoxr.
 
 ```bash
-python -m venv .venv
+# Debian/Ubuntu
+sudo apt install gcc pkg-config libopus-dev libopusfile-dev libsoxr-dev
 
-# Activate on Linux/macOS
-source .venv/bin/activate
-
-# Activate on Windows (Command Prompt)
-.venv\Scripts\activate
-
-# Activate on Windows (PowerShell)
-.venv\Scripts\Activate.ps1
-
-# Activate on Windows (Git Bash)
-source .venv/Scripts/activate
+# macOS (Homebrew)
+brew install pkgconf opus opusfile libsoxr
 ```
 
-### Step 4: Install Dependencies
+A build with `CGO_ENABLED=0` supports offline commands and `demo`, but cannot serve real calls.
 
-The project uses `hatchling` as its build backend. Install in editable mode for development:
+### Step 4: Download Dependencies and Build
 
 ```bash
-pip install -e .
+go mod download
+go build -o bin/aireceptionist ./cmd/aireceptionist
+export PATH="$PWD/bin:$PATH"
 ```
 
-This installs all dependencies defined in `pyproject.toml`:
+Main dependencies in `go.mod`:
 
 | Dependency | Purpose |
 |-----------|---------|
-| `livekit-agents` | LiveKit Agents SDK — agent lifecycle, session management |
-| `livekit-plugins-openai` | OpenAI Realtime API integration for LiveKit |
-| `livekit-plugins-noise-cancellation` | Audio noise cancellation |
-| `pydantic` | Data validation for configuration models |
-| `pyyaml` | YAML configuration file parsing |
-| `python-dotenv` | Environment variable loading from `.env` files |
+| `github.com/livekit/server-sdk-go/v2` | LiveKit rooms, SIP transfers and egress |
+| `github.com/livekit/protocol` | LiveKit worker protocol messages |
+| `github.com/livekit/media-sdk` | Audio encoding and decoding |
+| `github.com/coder/websocket` | Worker and OpenAI Realtime WebSocket connections |
+| `gopkg.in/yaml.v3` | YAML configuration file parsing |
+| `github.com/spf13/cobra` | CLI commands |
+| `github.com/spf13/viper` | Application settings |
+| `github.com/charmbracelet/bubbletea`, `lipgloss` | Optional terminal UI and colored output |
+
+Go connects to OpenAI Realtime through `internal/realtime`. The upstream LiveKit proprietary noise cancellation plugin is not ported; see [PARITY.md](../PARITY.md).
 
 ### Step 5: Configure Environment Variables
 
@@ -87,7 +86,7 @@ cp .env.example .env
 
 Edit `.env` with your actual credentials:
 
-```
+```text
 LIVEKIT_URL=wss://your-project.livekit.cloud
 LIVEKIT_API_KEY=your-api-key
 LIVEKIT_API_SECRET=your-api-secret
@@ -95,23 +94,15 @@ RECEPTIONIST_AGENT_NAME=receptionist
 OPENAI_API_KEY=sk-your-openai-key
 ```
 
-`OPENAI_API_KEY` is required for the Realtime API. Set `voice.auth.type:
-"api_key"` (the default) and `voice.model: "gpt-realtime-2.1"` in
-your business YAML.
+`OPENAI_API_KEY` is required for the Realtime API unless the business YAML sets another key source. Set `voice.auth.type: "api_key"` and `voice.model: "gpt-realtime-2.1"` in your business YAML. ChatGPT/Codex sign-in is not ported; see [PARITY.md](../PARITY.md).
 
-> **Deprecated:** the `voice.auth.type: "oauth_codex"` path (ChatGPT/Codex OAuth
-> tokens) no longer works. OpenAI sunset the Realtime *Beta* API; the GA endpoint
-> rejects OAuth tokens and the handshake fails with HTTP 500 ("The Realtime Beta
-> API is no longer supported"), causing dead air on calls. Use a standard
-> `sk-...` API key instead. See
-> [Troubleshooting](troubleshooting.md#realtime-handshake-fails-with-500--beta-api-sunset-chatgpt-oauth-no-longer-works).
-
-**For testing without LiveKit/OpenAI**: You can run the unit tests without these credentials. They are only needed for running the agent itself.
+**For testing without LiveKit/OpenAI**: Run the unit tests or `aireceptionist demo`. These do not need credentials.
 
 ### Step 6: Create a Business Configuration
 
 ```bash
-cp config/businesses/example-dental.yaml config/businesses/my-test.yaml
+cp configs/businesses/example-dental.yaml configs/businesses/my-test.yaml
+aireceptionist config check configs/businesses/my-test.yaml
 ```
 
 Edit `my-test.yaml` as needed. See [Configuration Reference](configuration-reference.md) for details.
@@ -120,62 +111,46 @@ Edit `my-test.yaml` as needed. See [Configuration Reference](configuration-refer
 
 ## Project Structure
 
+```text
+ai-receptionist-go/
+├── go.mod, go.sum                    # Go module and pinned dependencies
+├── cmd/aireceptionist/               # CLI entry point and job handler
+│   ├── main.go                       # Worker wiring and config selection
+│   ├── cli.go                        # Cobra commands
+│   ├── settings.go                   # Viper application settings
+│   └── service.go                    # launchd and systemd service files
+├── internal/
+│   ├── config/                       # Business YAML loading and validation
+│   ├── prompt/                       # System prompt construction
+│   ├── session/                      # Call engine, tools and finalization
+│   ├── realtime/                     # OpenAI Realtime client
+│   ├── livekit/                      # LiveKit worker, audio, SIP and egress
+│   ├── messaging/                    # File, webhook and email message delivery
+│   └── ...                           # booking, dtmf, email, intakes, retention, transcripts, etc.
+├── configs/businesses/               # Example and local business YAML files
+├── docs/                             # Public documentation
+├── PARITY.md                         # Ported, partial and omitted features
+└── DECISIONS.md                      # Design decisions and behavior differences
 ```
-AIReceptionist/
-├── README.md                         # Project overview
-├── pyproject.toml                    # Build configuration and dependencies
-├── .env.example                      # Environment variable template
-│
-├── receptionist/                     # Main package
-│   ├── __init__.py                   # Package init
-│   ├── agent.py                      # Core agent logic (entry point)
-│   ├── config.py                     # Pydantic configuration models
-│   ├── prompts.py                    # System prompt construction
-│   ├── lifecycle.py                  # Per-call transcript/recording/email finalization
-│   ├── messaging/                    # Message models, channels, retries, failures
-│   ├── email/                        # SMTP/Resend senders and templates
-│   ├── booking/                      # Google Calendar booking integration
-│   ├── recording/                    # LiveKit Egress recording helpers
-│   ├── retention/                    # Artifact sweeper CLI
-│   └── transcript/                   # Transcript capture, formatting, writing
-│
-├── config/                           # Configuration directory
-│   └── businesses/                   # Business YAML configs
-│       └── example-dental.yaml       # Example configuration
-│
-├── tests/                            # Test suite
-│   ├── test_config.py                # Config model tests
-│   ├── test_prompts.py               # Prompt generation tests
-│   ├── messaging/                    # Message delivery channel tests
-│   ├── email/                        # Email sender/template tests
-│   ├── booking/                      # Calendar booking tests
-│   ├── recording/                    # Recording tests
-│   ├── retention/                    # Sweeper tests
-│   └── transcript/                   # Transcript tests
-│
-├── messages/                         # Default message storage directory
-│
-└── documentation/                    # Public documentation
-```
+
+Tests are named `*_test.go` and live next to the code they test.
 
 ---
 
 ## Running the Agent Locally
 
-### Development Mode
+### Running in the Foreground
 
 ```bash
-python -m receptionist.agent dev
+RECEPTIONIST_CONFIG=my-test aireceptionist serve
 ```
 
-Development mode provides:
-- Verbose logging output
-- Helpful for debugging configuration and connection issues
+Rebuild and restart the binary after changing Go code; there is no hot reload. `dev` is an alias for `serve` and behaves identically. Upstream's development worker watchdog is not ported (see [PARITY.md](../PARITY.md)).
 
 The worker registers as `receptionist` by default so it matches production dispatch rules. For local LiveKit Playground testing without named dispatch, run that process with an empty value:
 
 ```bash
-RECEPTIONIST_AGENT_NAME="" python -m receptionist.agent dev
+RECEPTIONIST_AGENT_NAME="" aireceptionist serve
 ```
 
 ### Making Test Calls
@@ -183,7 +158,7 @@ RECEPTIONIST_AGENT_NAME="" python -m receptionist.agent dev
 To test the agent with actual phone calls:
 
 1. Ensure your LiveKit server is running and SIP trunk is configured.
-2. Start the agent in dev mode.
+2. Start the agent with `aireceptionist serve`.
 3. Call the phone number associated with your SIP trunk.
 4. The agent will answer and you can test the conversation.
 
@@ -191,10 +166,9 @@ To test the agent with actual phone calls:
 
 For development without a full SIP setup, you can use:
 
-1. **LiveKit Meet**: Connect to the same LiveKit room as the agent using a WebRTC client.
-2. **LiveKit CLI**: Use `lk room join` to join the room as a participant.
-
-Note that noise cancellation mode differs between SIP and WebRTC connections (BVCTelephony vs. BVC).
+1. **Offline demo**: `aireceptionist demo --scenario message -v` runs a scripted call with mocks.
+2. **LiveKit Meet**: Connect to the same LiveKit room as the agent using a WebRTC client.
+3. **LiveKit CLI**: Use `lk room join` to join the room as a participant.
 
 ---
 
@@ -203,64 +177,84 @@ Note that noise cancellation mode differs between SIP and WebRTC connections (BV
 ### Running All Tests
 
 ```bash
-python -m pytest tests/ -v
+gofmt -l .
+go vet ./...
+go test ./...
+go test -race ./...
 ```
 
-Expected output: all tests pass. The exact count changes as features are added.
+`gofmt -l .` prints nothing when all files are formatted. Expected test output: all tests pass. The exact count changes as features are added.
 
-### Running Specific Test Files
+### Running Specific Packages
 
 ```bash
 # Config tests only
-python -m pytest tests/test_config.py -v
+go test ./internal/config -v
 
 # Prompt tests only
-python -m pytest tests/test_prompts.py -v
+go test ./internal/prompt -v
 
 # Messaging tests only
-python -m pytest tests/messaging/ -v
+go test ./internal/messaging -v
 ```
 
 ### Running a Single Test
 
 ```bash
-python -m pytest tests/test_config.py::test_function_name -v
+go test ./internal/config -run '^TestExampleConfigsLoad$' -v
+```
+
+### LiveKit Integration Test
+
+Start a local LiveKit development server and run the opt-in integration test:
+
+```bash
+livekit-server --dev --bind 127.0.0.1 &
+LIVEKIT_INTEGRATION=1 go test -tags integration ./internal/livekit -run Integration -v
 ```
 
 ### Test Coverage
 
-The test suite covers config validation, prompt construction, call lifecycle, message channels, email senders/templates, Google Calendar booking, recording, retention, transcripts, and key agent helper/tool behavior.
+The test suite covers config validation, prompt construction, call lifecycle, message channels, email senders/templates, Google Calendar booking, recording, retention, transcripts, and session tool behavior. To see coverage:
+
+```bash
+go test -cover ./...
+```
 
 ### Writing New Tests
 
-Place test files in the `tests/` directory with the `test_` prefix. Follow the existing patterns:
+Place a `*_test.go` file next to the code under test. For example, save this as `internal/prompt/business_name_test.go`:
 
-```python
-# tests/test_feature.py
+```go
+package prompt_test
 
-from receptionist.config import BusinessConfig, load_config
-from receptionist.prompts import build_system_prompt
+import (
+	"strings"
+	"testing"
 
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/config"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/prompt"
+)
 
-def test_my_feature():
-    """Describe what this test verifies."""
-    config = BusinessConfig.from_yaml_string("""
-    business:
-      name: "Test Business"
-      type: "test"
-      timezone: "UTC"
-    # ... minimal config for the test
-    """)
+func TestPromptIncludesBusinessName(t *testing.T) {
+	cfg, err := config.Load("../../configs/businesses/example-dental.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Business.Name = "Test Business"
 
-    result = my_function(config)
-
-    assert result == expected_value
+	result := prompt.BuildSystemPrompt(cfg)
+	if !strings.Contains(result, "Test Business") {
+		t.Errorf("prompt does not include the business name")
+	}
+}
 ```
 
 **Testing guidelines**:
 - Each test should verify one specific behavior.
 - Use descriptive test names that explain what is being tested.
-- Use `BusinessConfig.from_yaml_string()` for creating test configs.
+- Use `config.Load` or `config.Parse` for creating test configs, and `t.Setenv` for environment variables.
+- Use mocks at provider boundaries (`realtime`, `telephony`, `email`, `booking`) instead of real services.
 - Keep tests independent — no shared mutable state between tests.
 - Test both happy paths and error cases.
 
@@ -268,53 +262,45 @@ def test_my_feature():
 
 ## Code Organization
 
-### config.py
+### internal/config
 
-**Responsibility**: Define and validate configuration data structures.
+**Responsibility**: Define, load and validate configuration data structures.
 
-**Key classes and their relationships**:
+**Key types and their relationships**:
 
-```
-BusinessConfig (top-level)
-├── business: BusinessInfo
-│   ├── name: str
-│   ├── type: str
-│   └── timezone: str
-├── voice: VoiceConfig
-│   └── voice_id: str = "coral"
-├── greeting: str
-├── personality: str
-├── hours: WeeklyHours
-│   └── monday..sunday: DayHours | None
-│       ├── open: str  (HH:MM)
-│       └── close: str (HH:MM)
-├── after_hours_message: str
-├── routing: list[RoutingEntry]
-│   ├── name: str
-│   ├── number: str
-│   └── description: str
-├── faqs: list[FAQEntry]
-│   ├── question: str
-│   └── answer: str
-└── messages: MessagesConfig
-    ├── delivery: Literal["file", "webhook"]
-    ├── file_path: str | None
-    └── webhook_url: str | None
+```text
+config.BusinessConfig (top-level)
+├── Business: BusinessInfo
+│   ├── Name: string
+│   ├── Type: string
+│   └── Timezone: string
+├── Voice: VoiceConfig
+│   └── VoiceID: string (default "marin")
+├── Greeting: string
+├── Personality: string
+├── Hours: WeeklyHours
+│   └── Monday..Sunday: *DayHours
+│       ├── Open: string  (HH:MM)
+│       └── Close: string (HH:MM)
+├── AfterHoursMessage: string
+├── Routing: []RoutingEntry
+├── FAQs: []FAQEntry
+└── Messages: MessagesConfig
+    └── Channels: []MessageChannel
 ```
 
 **Key patterns**:
-- Pydantic `BaseModel` for all config classes.
-- `DayHours` has a validator for HH:MM format.
-- `WeeklyHours` uses `Optional[DayHours]` where `None` means "closed."
-- `MessagesConfig` uses a model validator for cross-field dependency checks.
-- `BusinessConfig.from_yaml_string()` is a classmethod for convenient YAML loading.
-- `load_config(path)` is a standalone function that reads a file and returns a validated config.
+- Struct fields carry YAML tags that map to business configuration keys.
+- `config.Parse` expands environment references, decodes YAML, applies defaults and calls `Validate`.
+- `config.Load` reads a file and calls `config.Parse`.
+- Defaults and validation are in `internal/config/validate.go`. A `nil` day in `WeeklyHours` means closed.
+- CLI application settings, separate from business YAML, are handled in `cmd/aireceptionist/settings.go`.
 
-### prompts.py
+### internal/prompt
 
-**Responsibility**: Transform a `BusinessConfig` into a comprehensive LLM system prompt.
+**Responsibility**: Transform a `config.BusinessConfig` into a comprehensive LLM system prompt.
 
-**Key function**: `build_system_prompt(config: BusinessConfig) -> str`
+**Key function**: `prompt.BuildSystemPrompt(c *config.BusinessConfig) string`
 
 The prompt is constructed by assembling sections:
 1. Role definition (business name and type)
@@ -327,104 +313,92 @@ The prompt is constructed by assembling sections:
 8. Behavioral constraints
 
 **Design notes**:
-- The prompt is a plain string, not a template engine. This keeps dependencies minimal and the logic transparent.
+- The prompt is a plain string, built by concatenating sections.
 - Each section is clearly delimited so the LLM can parse it reliably.
 - FAQ content is duplicated in the prompt (in addition to being available via the `lookup_faq` tool) so the LLM can answer common questions without a tool call.
 
-### messaging/
+### internal/messaging
 
 **Responsibility**: Model and deliver caller messages.
 
 **Key components**:
-- `messaging.models.Message` dataclass with auto-timestamp.
-- `messaging.dispatcher.Dispatcher` fans out to configured channels.
-- `messaging.channels.file.FileChannel` writes JSON files using thread-backed I/O.
-- `messaging.channels.webhook.WebhookChannel` POSTs JSON with retry/failure recording.
-- `messaging.channels.email.EmailChannel` sends message/call-end/booking emails through SMTP or Resend.
+- `messaging.Message`: message data recorded for a caller.
+- `messaging.Dispatcher`: fans out to configured channels.
+- `messaging.FileChannel`: writes JSON files.
+- `messaging.WebhookChannel`: POSTs JSON with retry/failure recording.
+- `messaging.EmailChannel`: sends message emails through `internal/email` (SMTP or Resend).
+
+The CLI creates these channels in `buildDispatcher` (`cmd/aireceptionist/main.go`).
 
 **Design notes**:
 - File/webhook delivery occurs during `take_message`; email delivery can be deferred to call end to include the full transcript.
-- Failed background channel delivery writes `.failures/` records for operator retry.
+- Failed background channel delivery writes `.failures/` records. List them with `aireceptionist messages list-failures`.
 
-### agent.py
+### Worker and session
 
-**Responsibility**: Orchestrate everything — load config, build prompt, create agent session, handle calls.
+**Responsibility**: `cmd/aireceptionist` and `internal/session` orchestrate everything — load config, build prompt, connect to LiveKit and OpenAI, handle calls.
 
 **Key components**:
 
-1. **`load_business_config(ctx)`**: Resolves which YAML config to use.
-   - Checks job metadata for "config" key.
-   - Validates the slug against `^[a-zA-Z0-9_-]+$`.
-   - Falls back to first YAML file in `config/businesses/`.
+1. **`selectConfig`**: Resolves which YAML config to use.
+   - Checks job metadata for the `"config"` key.
+   - Falls back to `RECEPTIONIST_CONFIG`.
+   - Then falls back to the first YAML file alphabetically in the config directory.
 
-2. **`Receptionist(Agent)`**: The agent class with:
-   - `on_enter()`: Delivers the greeting.
-   - `lookup_faq(question)`: Searches FAQ entries by substring.
-   - `transfer_call(department)`: Initiates SIP transfer.
-   - `take_message(caller_name, message, callback_number)`: Saves message.
-   - `get_business_hours()`: Returns timezone-aware status.
-   - `_get_caller_identity()`: Finds SIP participant in the room.
+2. **`session.Call`**: The call engine:
+   - `Run`: Runs the call and finalizes it.
+   - `ToolDefs`: Defines the function tools exposed to the model.
+   - `execTool`: Dispatches tool calls such as `lookup_faq`, `transfer_call`, `take_message` and `get_business_hours`.
+   - `transfer`: Initiates a SIP transfer through the telephony transport.
+   - `finalize`: Stops recording, writes transcripts and sends call-end email.
 
-3. **`handle_call(ctx)`**: Session handler that wires everything together.
+3. **`runServe`**: Connects the LiveKit worker in `internal/livekit` to a handler that creates one `session.Call` per job.
 
-4. **Entry point**: `python -m receptionist.agent` invokes the LiveKit CLI.
+4. **Entry point**: `aireceptionist serve`, defined as a Cobra command in `cmd/aireceptionist/cli.go`.
 
 ---
 
 ## Adding a New Function Tool
 
-Function tools are methods on the `Receptionist` class that are exposed to the OpenAI Realtime model. Here is how to add a new one:
+Function tools are defined in `internal/session/tools.go` and exposed to the OpenAI Realtime model. Here is how to add a new one:
 
-### Step 1: Define the Tool Method
+### Step 1: Define the Tool
 
-In `agent.py`, add a new method to the `Receptionist` class:
+Add an entry to the initial list in `ToolDefs`. The description is sent to the LLM; make it clear and specific about when to use the tool.
 
-```python
-class Receptionist(Agent):
-    # ... existing tools ...
-
-    @function_tool()
-    async def my_new_tool(self, parameter: str) -> str:
-        """Description of what this tool does.
-
-        The docstring is sent to the LLM as the tool description.
-        Make it clear and specific about when to use this tool.
-
-        Args:
-            parameter: Description of the parameter.
-        """
-        # Implement your logic here
-        result = do_something(parameter, self.config)
-        return f"Result: {result}"
+```go
+{Name: "get_business_name", Description: "Get the name of the business.", Parameters: obj(map[string]any{})},
 ```
 
-### Step 2: Update the System Prompt
+### Step 2: Handle the Tool Call
 
-In `prompts.py`, add instructions for when and how the LLM should use the new tool. Add a section in `build_system_prompt()`:
+Add a case to the `switch name` statement in `Call.execTool`:
 
-```python
-def build_system_prompt(config):
-    # ... existing sections ...
-
-    prompt += "\n## My New Tool\n"
-    prompt += "Use the my_new_tool function when the caller asks about...\n"
-
-    # ... rest of prompt ...
+```go
+case "get_business_name":
+	return "The business is called " + c.cfg.Business.Name + "."
 ```
 
-### Step 3: Add Configuration (if needed)
+Inside `execTool`, read string arguments with `s("argument_name")` and boolean arguments with `b("argument_name")`. For a conditional tool, omit it based on the business config, as `ToolDefs` does for calendar and intake tools.
 
-If the tool needs configuration data, add new fields to the appropriate Pydantic model in `config.py`:
+### Step 3: Update the System Prompt
 
-```python
-class BusinessConfig(BaseModel):
-    # ... existing fields ...
-    my_new_setting: str = "default_value"
+In `BuildSystemPrompt` in `internal/prompt/prompt.go`, add instructions for when and how the LLM should use the new tool. The function has separate prompts for normal and intake-only modes; update each one that should include the tool. For example, concatenate an additional block into the normal prompt's returned expression the same way `calendarBlock(c)` is included:
+
+```go
+func myToolBlock(c *config.BusinessConfig) string {
+	return `
+## My New Tool
+Use the get_business_name function when the caller asks...
+`
+}
 ```
 
-Update the YAML example and documentation accordingly.
+### Step 4: Add Configuration (if needed)
 
-### Step 4: Write Tests
+If the tool needs configuration data, add new fields to the appropriate struct in `internal/config/config.go`, as described in the next section. Update the YAML example and documentation accordingly.
+
+### Step 5: Write Tests
 
 Add tests to verify:
 - The tool returns correct results for valid inputs.
@@ -432,37 +406,34 @@ Add tests to verify:
 - The system prompt includes the tool instructions.
 - Any new config fields validate correctly.
 
+Run `aireceptionist tools` to list the tools exposed for each business.
+
 ---
 
 ## Adding a New Configuration Field
 
-### Step 1: Add the Pydantic Model
+### Step 1: Add the Struct Field
 
-In `config.py`, add the field to the appropriate model:
+In `internal/config/config.go`, add the field to `BusinessConfig` or to the relevant nested struct:
 
-```python
-class BusinessConfig(BaseModel):
-    # ... existing fields ...
-    new_field: str = "default_value"  # With default
-    required_field: str               # Without default (required)
+```go
+type NewFeatureConfig struct {
+	Enabled  bool   `yaml:"enabled"`
+	SettingA string `yaml:"setting_a"`
+	SettingB int    `yaml:"setting_b"`
+}
 ```
 
-For complex structures, create a new model:
-
-```python
-class NewFeatureConfig(BaseModel):
-    enabled: bool = False
-    setting_a: str = "default"
-    setting_b: int = 10
-
-class BusinessConfig(BaseModel):
-    # ... existing fields ...
-    new_feature: NewFeatureConfig = NewFeatureConfig()
+```go
+// Add to BusinessConfig:
+NewFeature *NewFeatureConfig `yaml:"new_feature"`
 ```
+
+Use a pointer for an optional section. Set defaults in `applyDefaults` and add validation to `Validate` in `internal/config/validate.go`. The decoder ignores unknown YAML keys, so a misspelled tag will not produce a load error; cover new fields with a test.
 
 ### Step 2: Update the YAML Example
 
-Add the field to `config/businesses/example-dental.yaml`:
+Add the field to `configs/businesses/example-dental.yaml`:
 
 ```yaml
 # ... existing config ...
@@ -475,117 +446,122 @@ new_feature:
 
 ### Step 3: Use the Field
 
-Reference the new field wherever it is needed (agent.py, prompts.py, etc.):
+Reference the new field wherever it is needed (`internal/session`, `internal/prompt`, etc.):
 
-```python
-if config.new_feature.enabled:
-    # Use the new configuration
-    pass
+```go
+if c.NewFeature != nil && c.NewFeature.Enabled {
+	// Use the new configuration: c.NewFeature.SettingA
+}
 ```
 
 ### Step 4: Write Tests
 
-In `tests/test_config.py`, add tests:
+In `internal/config/config_test.go`, add tests. For example, if the feature section above was added:
 
-```python
-def test_new_field_default():
-    """New field uses default when not specified."""
-    config = BusinessConfig.from_yaml_string(minimal_yaml)
-    assert config.new_field == "default_value"
+```go
+func TestNewFeatureConfig(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "configs", "businesses", "example-dental.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
 
-def test_new_field_custom():
-    """New field accepts custom values."""
-    config = BusinessConfig.from_yaml_string(yaml_with_custom_field)
-    assert config.new_field == "custom_value"
+	cfg, err := Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.NewFeature != nil {
+		t.Errorf("omitted section should be nil")
+	}
 
-def test_new_field_validation():
-    """New field rejects invalid values."""
-    with pytest.raises(ValidationError):
-        BusinessConfig.from_yaml_string(yaml_with_invalid_field)
+	custom := append(b, []byte(`
+new_feature:
+  enabled: true
+  setting_a: custom_value
+`)...)
+	cfg, err = Parse(custom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.NewFeature == nil || !cfg.NewFeature.Enabled || cfg.NewFeature.SettingA != "custom_value" {
+		t.Errorf("custom values were not loaded: %+v", cfg.NewFeature)
+	}
+
+	invalid := append(append([]byte(nil), b...), []byte(`
+new_feature:
+  setting_b: not-a-number
+`)...)
+	if _, err := Parse(invalid); err == nil {
+		t.Error("expected an error for an invalid value")
+	}
+}
 ```
 
 ---
 
 ## Coding Standards
 
-### Python Style
+### Go Style
 
-- Follow PEP 8 for code formatting.
-- Use type hints for all function signatures and class attributes.
-- Use docstrings for all public functions and classes.
-- Maximum line length: 100 characters (soft limit).
+- Format all Go code with `gofmt` and run `go vet ./...`.
+- Document exported functions and types with comments that begin with the name.
+- Keep provider-specific code behind interfaces, as described in [DECISIONS.md](../DECISIONS.md) #7.
 
 ### Naming Conventions
 
 | Kind | Convention | Example |
 |------|-----------|---------|
-| Functions | `snake_case` | `load_business_config()` |
-| Classes | `PascalCase` | `BusinessConfig` |
-| Constants | `UPPER_SNAKE_CASE` | `DEFAULT_VOICE` |
-| Variables | `snake_case` | `config_path` |
-| Files | `snake_case` | `config.py` |
+| Exported functions and types | `PascalCase` | `BuildSystemPrompt`, `BusinessConfig` |
+| Unexported functions and variables | `camelCase` | `selectConfig` |
+| Packages | lowercase, short | `internal/config` |
+| Files | lowercase | `finalize.go`, `finalize_test.go` |
+| YAML configuration keys | `snake_case` | `away_seconds` |
 | Config slugs | `kebab-case` or `snake_case` | `example-dental` |
 
 ### Error Handling
 
 - Validate inputs early (at config load time, not mid-call).
 - Sanitize error messages before returning them to the LLM (no stack traces, no internal paths).
-- Use `asyncio.to_thread()` for blocking I/O operations.
+- Pass `context.Context` to network and other blocking operations so calls can be cancelled.
 - Log errors with enough context for debugging.
 
 ### Security
 
-- Always use `yaml.safe_load()` — never `yaml.load()`.
+- Decode YAML into typed structs (`config.BusinessConfig`) rather than executing or trusting arbitrary input.
 - Validate file paths and config slugs before use.
 - Do not log sensitive data (API keys, caller phone numbers in production).
-- Use Pydantic validation for all external input.
+- Validate external input, including tool arguments received from the model.
 
 ---
 
 ## Dependency Management
 
-Dependencies are defined in `pyproject.toml`:
-
-```toml
-[build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[project]
-# ...
-dependencies = [
-    "livekit-agents>=1.8.2,<2",
-    "livekit-plugins-openai>=1.8.2,<2",
-    "livekit-plugins-noise-cancellation",
-    "pydantic",
-    "pyyaml",
-    "python-dotenv",
-]
-```
+Dependencies are defined in `go.mod`, with checksums in `go.sum`. Commit both files together.
 
 ### Adding a Dependency
 
-1. Add the package to `dependencies` in `pyproject.toml`.
-2. Reinstall: `pip install -e .`
-3. Verify tests still pass: `python -m pytest tests/ -v`
+1. Add the dependency, for example `go get gopkg.in/yaml.v3`, and use it in code.
+2. Clean up the module files: `go mod tidy`
+3. Verify tests still pass: `go test ./...`
 4. Document why the dependency was added in your commit message.
 
 ### Dependency Philosophy
 
 - Minimize dependencies. Each dependency is a maintenance burden and attack surface.
 - Prefer well-maintained, widely-used packages.
-- Pin major versions in `pyproject.toml` if a package has a history of breaking changes.
+- Review changes to `go.mod` and `go.sum` before upgrading a dependency, especially across major versions.
 
 ---
 
 ## Contributing
+
+See [CONTRIBUTING.md](../CONTRIBUTING.md) for the project's contribution requirements.
 
 ### Getting Started
 
 1. Fork the repository.
 2. Create a feature branch: `git checkout -b feature/my-feature`
 3. Make your changes.
-4. Run all tests: `python -m pytest tests/ -v`
+4. Run all tests: `go test ./...`
 5. Commit with a descriptive message.
 6. Push and open a pull request.
 
@@ -599,7 +575,7 @@ dependencies = [
 
 ### Commit Message Style
 
-```
+```text
 Add FAQ fallback behavior for unmatched questions
 
 When lookup_faq finds no substring match, it now returns a message
@@ -616,7 +592,7 @@ of saying "I don't know."
 The following areas are particularly welcome for contributions:
 
 - **Additional message channels**: Add new `messages.channels` implementations as needed.
-- **Call recordings**: Integrate LiveKit Egress for call recording.
+- **Call recordings**: Improve the LiveKit Egress recording integration.
 - **Email notifications**: Add email delivery method for messages.
 - **New SIP trunk providers**: Add setup documentation for providers beyond Twilio/Telnyx.
 - **Test coverage**: Add more edge case tests.
@@ -630,54 +606,57 @@ The following areas are particularly welcome for contributions:
 ### Resetting the Message Directory
 
 ```bash
-rm -rf messages/*.json
+rm -f messages/*.json
 ```
 
 ### Validating a Config File Without Starting the Agent
 
-```python
-# validate_config.py (one-off script)
-from receptionist.config import load_config
-import sys
-
-try:
-    config = load_config(sys.argv[1])
-    print(f"Valid config for: {config.business.name}")
-    print(f"  Type: {config.business.type}")
-    print(f"  Timezone: {config.business.timezone}")
-    print(f"  Voice: {config.voice.voice_id}")
-    print(f"  FAQs: {len(config.faqs)}")
-    print(f"  Routing entries: {len(config.routing)}")
-except Exception as e:
-    print(f"Invalid config: {e}")
-    sys.exit(1)
-```
-
 ```bash
-python validate_config.py config/businesses/my-business.yaml
+aireceptionist config check configs/businesses/my-business.yaml
 ```
 
 ### Inspecting the Generated System Prompt
 
-```python
-# inspect_prompt.py (one-off script)
-from receptionist.config import load_config
-from receptionist.prompts import build_system_prompt
-import sys
+Create `cmd/printprompt/main.go`:
 
-config = load_config(sys.argv[1])
-prompt = build_system_prompt(config)
-print(prompt)
-print(f"\n--- Prompt length: {len(prompt)} characters ---")
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+	"os"
+
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/config"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/prompt"
+)
+
+func main() {
+	if len(os.Args) != 2 {
+		log.Fatal("usage: printprompt <business.yaml>")
+	}
+	cfg, err := config.Load(os.Args[1])
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(prompt.BuildSystemPrompt(cfg))
+}
 ```
+
+Run it from the repository root:
 
 ```bash
-python inspect_prompt.py config/businesses/example-dental.yaml
+go run ./cmd/printprompt configs/businesses/example-dental.yaml
 ```
+
+This small program reads the working environment and does not load `.env` itself.
 
 ### Running Tests with Output
 
 ```bash
-# Verbose output with print statements visible
-python -m pytest tests/ -v -s
+go test ./... -v
 ```
+
+---
+
+_Adapted from [kirklandsig/AIReceptionist](https://github.com/kirklandsig/AIReceptionist) (AGPL-3.0) at `af66c9f`; modified for the Go port._

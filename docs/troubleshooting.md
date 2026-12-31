@@ -20,9 +20,9 @@ This document covers common issues encountered when setting up, configuring, and
 
 ## Configuration Errors
 
-### "field required" or "value is not a valid string"
+### Required field or `config decode error`
 
-**Symptom**: Agent fails to start with a Pydantic validation error.
+**Symptom**: `aireceptionist config check` fails, or a call fails with `config load failed` and a validation or `config decode error` message.
 
 **Cause**: A required field is missing from your YAML configuration file, or a field has the wrong type.
 
@@ -41,11 +41,11 @@ business:
   name: "My Business"      # Two spaces
 ```
 
-### `expected <block end>, but found '<block mapping start>'`
+### `yaml parse error`
 
-**Symptom**: Agent crashes at config load with a `ConfigError` mentioning
-"indentation error" or, on older versions, the cryptic raw `yaml.parser.
-ParserError: expected <block end>, but found '<block mapping start>'`.
+**Symptom**: Loading the configuration fails with `yaml parse error` or
+`config decode error` followed by a line number. Run
+`aireceptionist config check <file>` to see the error.
 
 **Cause**: A top-level section (e.g. `sip:`, `recording:`, `calendar:`)
 has a leading space, so YAML reads it as nested under the previous block.
@@ -65,7 +65,7 @@ sip:
 **Solution**: When uncommenting an example block, remove BOTH the leading
 `#` AND the space that follows it.
 
-### "Invalid time format" on hours fields
+### "Time must be in HH:MM 24-hour format" on hours fields
 
 **Symptom**: Validation error mentioning `open` or `close` time fields.
 
@@ -134,21 +134,23 @@ hours:
 
 **Symptom**: Agent starts but uses the wrong config or reports no config found.
 
-**Cause**: The config slug in job metadata does not match a file in `config/businesses/`, or the fallback mechanism picked a different file.
+**Cause**: The config slug in job metadata does not match a file in `configs/businesses/`, or the fallback mechanism picked a different file.
 
 **Solution**:
-1. Verify the file exists: `ls config/businesses/`
+1. Verify the file exists: `ls configs/businesses/`
 2. Check the filename matches the slug (without `.yaml` extension).
-3. If using job metadata, verify the slug matches: `"config": "my-business"` maps to `config/businesses/my-business.yaml`.
-4. Slugs must match `^[a-zA-Z0-9_-]+$` — no spaces or special characters.
+3. If using job metadata, verify the slug matches: `"config": "my-business"` maps to `configs/businesses/my-business.yaml`.
+4. Use slugs that match `^[a-zA-Z0-9_-]+$` — no spaces or special characters.
+5. Check `RECEPTIONIST_CONFIG` and `--config-dir`, and start the worker from the repository or deployment directory.
+6. Check the worker log for `handling call`, which records the selected config path, or `config load failed`.
 
 ---
 
 ## Connection Issues
 
-### "Could not connect to LiveKit server"
+### `livekit worker disconnected; reconnecting`
 
-**Symptom**: Agent fails to start or exits immediately with a connection error.
+**Symptom**: Worker logs `livekit worker disconnected; reconnecting` or `room connect failed`, or exits immediately with `LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET are required`.
 
 **Cause**: The LiveKit URL is incorrect, the server is unreachable, or credentials are wrong.
 
@@ -159,7 +161,7 @@ hours:
 4. Test connectivity: `curl -I https://your-project.livekit.cloud` (replace `wss://` with `https://` for the HTTP check).
 5. Check firewall rules — the agent needs outbound WebSocket access on port 443.
 
-```
+```text
 # Common mistakes
 LIVEKIT_URL=https://...     # Wrong: should be wss://
 LIVEKIT_URL=wss://...cloud/ # Wrong: trailing slash
@@ -176,77 +178,50 @@ LIVEKIT_URL=wss://...cloud  # Correct
 1. Regenerate your API key pair in the LiveKit dashboard.
 2. Copy the new values into `.env` exactly — no extra whitespace.
 3. Restart the agent.
-4. Verify `.env` is being loaded (check for `python-dotenv` in dependencies).
+4. Verify `.env` is in the worker's working directory. Variables already set in the process environment take precedence over `.env`.
 
 ### OpenAI Realtime auth errors
 
 **Symptom**: Agent connects to LiveKit but fails when a call arrives, with OpenAI authentication errors in logs. Examples include `401`, `Invalid bearer token`, `insufficient_scope`, or a missing env-var error from `voice.auth`.
 
-**Cause**: The configured Realtime auth source is missing, expired, or does not have access to the selected Realtime model. **Note**: a `500` handshake error (rather than `401`) on `wss://api.openai.com/v1/realtime` is a *different* problem — the Realtime Beta sunset; see "Realtime handshake fails with `500`" below. As of the 2026-06-03 beta sunset, `voice.auth.type: oauth_codex` (ChatGPT/Codex OAuth) **no longer authenticates GA Realtime** — use `type: api_key`.
+**Cause**: The configured Realtime auth source is missing, expired, or does not have access to the selected Realtime model.
 
 **Solution**:
 1. If `voice.auth` is omitted, verify `OPENAI_API_KEY` in `.env` starts with `sk-`.
 2. If using `voice.auth.type: "api_key"`, verify the configured `env` var exists in the agent process.
-3. If using `voice.auth.type: "oauth_codex"`, verify the configured file exists and contains `tokens.access_token` and `tokens.refresh_token`. Run `python -m receptionist.voice setup <business>` to create or repair a per-business token file. See [ChatGPT OAuth Setup](chatgpt-oauth-setup.md) for the full flow.
+3. If using `voice.auth.type: "oauth_codex"`, change it to `api_key`. Codex sign-in is not ported.
 4. If using `voice.auth.type: "oauth_static"`, verify exactly one of `token` or `token_env` is configured and that the token is current.
 5. Confirm the account behind the bearer has Realtime model access and billing/plan access for `voice.model`.
 6. For API-key auth, test a bearer manually: `curl https://api.openai.com/v1/models -H "Authorization: Bearer $OPENAI_API_KEY"`
 
-### `oauth_codex` refresh failed
+### Migrated configuration still uses Codex sign-in
 
-**Symptom**: Calls worked earlier, then startup or call handling fails with a
-`voice.auth oauth_codex refresh failed` error.
+**Symptom**: `aireceptionist config check` warns that `voice.auth.type oauth_codex is deprecated`.
 
-**Cause**: The short-lived Codex `access_token` expired and the stored
-`refresh_token` was missing, revoked, expired, or already rotated by another
-copy of the file.
+**Cause**: The upstream ChatGPT/Codex sign-in path is not ported. See [PARITY.md](../PARITY.md).
 
-**Solution**:
-1. Run `python -m receptionist.voice setup <business>` and sign in again with the business's ChatGPT account.
-2. Confirm the YAML points at the intended per-business file, usually `secrets/<business>/openai_auth.json`.
-3. The agent serializes concurrent refreshes with a per-file lock. If multiple worker processes share a business, ensure they all mount the same token file path so refresh rotation and the lock file are visible to every worker.
-4. If refresh continues to fail, run `codex login status` to confirm the base Codex login is still valid, then rerun setup.
+**Solution**: Set `voice.auth.type: api_key` and provide the API key through the environment variable named by `voice.auth.env` (default `OPENAI_API_KEY`).
 
-### `engine: connection error: engine is closed` after the call ends
+### `realtime session closed` after the call ends
 
-**Symptom**: A warning appears shortly after an agent-ended hangup or room
-delete, even though the call summary, transcript, and email artifacts finish
-normally.
+**Symptom**: The log shows `realtime session closed` around the end of a call.
 
-**Cause**: LiveKit can emit this exact warning while the realtime engine is
-already closing after an intentional disconnect. It is benign when it appears
-as `WARNING ... engine: connection error: engine is closed` after the call is
-being torn down.
-
-**Solution**: Current builds suppress only that exact benign warning. Other
-engine connection errors still log normally. If you still see this exact line,
-confirm the running process has the latest `receptionist/agent.py`.
+**Solution**: Check the transcript and call metadata first. If the call completed and its artifacts were written, a message recorded while the model connection was closing does not by itself indicate a failed call. If calls fail consistently, look at `call ended with error` and `job failed` for the underlying error.
 
 ### Missing email after an agent-ended call
 
 **Symptom**: The transcript/message file exists, but the deferred message email
 or call-end email does not arrive after the agent called `end_call`.
 
-**Cause**: Older workers could wait for the goodbye audio to finish before
-running call finalization. If the caller hung up during that goodbye, LiveKit
-started tearing down the job executor and SMTP DNS lookup could fail with
-`Executor shutdown has been called`.
-
-**Solution**: In current builds, the expected log order is
-`agent_end: invoking lifecycle.on_call_ended pre-terminate` before goodbye
-playout wait and before SIP teardown. If the SMTP executor error appears
-without that line for the same call, restart the worker and confirm no stale
-`python -m receptionist.agent dev` child process is still registered.
-
-### Codex CLI not found during voice setup
-
-**Symptom**: `python -m receptionist.voice setup <business>` exits with
-`Codex CLI not found on PATH`.
+**Cause**: The email sender could not be created, the email failed to send, or
+the worker was killed before finalization completed.
 
 **Solution**:
-1. Install Codex CLI: `npm install -g @openai/codex`.
-2. Confirm `codex --version` works in the same shell you use for setup.
-3. Re-run `python -m receptionist.voice setup <business>`.
+1. Check the worker log for `email sender`, `call-end email failed` and `background dispatch failed`.
+2. List failed message deliveries with `aireceptionist messages list-failures`.
+3. Check `email.triggers` in the business YAML.
+4. Stop a background worker with `aireceptionist stop`, which drains running calls. Use `stop --force` only if the worker does not exit; it can interrupt finalization.
+5. Check `aireceptionist status` or `aireceptionist service status` and confirm only the intended worker is running.
 
 ---
 
@@ -271,19 +246,15 @@ without that line for the same call, restart the worker and confirm no stale
 without pickup (the SIP provider reports `no-answer`), but a call placed a
 short time later connects normally.
 
-**Cause**: Cold start. Establishing the LiveKit room connection inside
-`session.start()` can take noticeably longer on the first call after a
-job-runner subprocess is spawned, because DNS/TLS to the LiveKit host is cold
-and the signaling connection has to be established from scratch. If that delay
+**Cause**: Cold start. The worker connects to the LiveKit room when a job is
+assigned. Establishing that connection can take noticeably longer because DNS/TLS
+to the LiveKit host is cold and the signaling connection has to be established
+from scratch. If that delay
 exceeds your SIP provider's origination timeout (Twilio Elastic SIP Trunking
 is ~12 seconds), the provider gives up before the agent answers.
 
 **Solution**:
-1. The worker performs a best-effort signaling warmup in each job-runner
-   subprocess at startup (logged as `Signaling warmup completed`, or
-   `Signaling warmup failed (non-fatal)` with `component=agent.warmup`). A
-   persistent warmup failure points at missing `LIVEKIT_*` credentials or a
-   network path problem to the LiveKit host.
+1. Check the worker log for `job assigned`, `handling call` and `room connect failed` to see how far the call progressed. The Go worker does not perform a separate signaling warmup.
 2. Add a second origination URL on your SIP trunk at a higher priority number
    (tried after the primary) pointing at the same LiveKit SIP target. The
    provider then fails over and re-attempts within the same call, widening the
@@ -299,42 +270,27 @@ is ~12 seconds), the provider gives up before the agent answers.
 **Cause**: Audio pipeline issue — typically the OpenAI Realtime session did not start correctly, or there is a media routing problem. The most common variant is the Realtime WebSocket failing to open at all; see the next entry if logs show a `500 ... wss://api.openai.com/v1/realtime` handshake error.
 
 **Solution**:
-1. Check agent logs for errors during session creation. A `WSServerHandshakeError: 500` against `wss://api.openai.com/v1/realtime` followed by `AgentSession is closing due to unrecoverable error` is the Realtime-connection failure described in the next entry.
+1. Check agent logs for `call ended with error` followed by `model connect:`, or for `realtime error`. These indicate that the Realtime connection failed or the model reported an error; see the next entry.
 2. Verify the OpenAI API key has Realtime API access.
 3. Check that the voice ID in your config is valid (see [available voices](configuration-reference.md#voice)).
 4. Try a different voice to rule out voice-specific issues.
 5. Restart the agent and try again.
 
-### Realtime handshake fails with `500` / Beta API sunset (ChatGPT-OAuth no longer works)
+### Realtime connection rejected
 
-**Symptom**: Every call connects but the caller hears dead air. Logs show, per
-call: `WSServerHandshakeError: 500, message='Invalid response status', url='wss://api.openai.com/v1/realtime?model=...'`,
-three retries, then `AgentSession is closing due to unrecoverable error: OpenAI Realtime API client connection error`.
-The worker is otherwise healthy and registered.
+**Symptom**: Every call connects but the caller hears dead air. The worker is registered, but logs show `call ended with error` with `model connect:`.
 
-**Cause**: OpenAI **sunset the Realtime *Beta* API on 2026-06-03**. The endpoint
-now returns the error event *"The Realtime Beta API is no longer supported.
-Please use /v1/realtime for the GA API."* The **GA Realtime API does not accept
-ChatGPT/Codex OAuth tokens** (`voice.auth.type: oauth_codex`) — it requires a
-standard OpenAI API key (`sk-...`). Deployments that authenticated Realtime via
-Codex OAuth break the moment the beta shape is disabled, even though the OAuth
-token itself has not expired and no code or config changed. Confirm by probing
-the GA handshake with the OAuth bearer: it returns `500`, and the subprotocol
-form returns *"Missing bearer or basic authentication in header."*
+**Cause**: The configured credentials are not accepted by the GA Realtime API, or the model is unavailable. OpenAI **sunset the Realtime *Beta* API on 2026-06-03**. The GA Realtime API does not accept ChatGPT/Codex OAuth tokens; it requires a standard OpenAI API key (`sk-...`). Go uses the GA Realtime API.
 
 **Solution**:
 1. Obtain a standard OpenAI API key (`sk-...` / `sk-proj-...`) on the account
    that should be billed for Realtime usage (platform.openai.com → API keys).
    Realtime audio is metered by audio tokens; consider a usage limit on the key.
 2. Put the key in the worker's environment, e.g. `OPENAI_API_KEY=sk-...` in
-   `.env` (gitignored). The worker loads `.env` at startup.
-3. Switch the tenant's `voice.auth` from `type: oauth_codex` to
-   `type: api_key` (which reads `OPENAI_API_KEY` by default), and set
-   `voice.model: gpt-realtime-2.1` (`gpt-realtime-1.5` was tied to
-   the retired beta path).
-4. Restart the worker and place a live test call. A healthy call logs
-   `handle_call stage=about_to_session_start` → `stage=session_start_returned` within ~1–2s and no
-   `Invalid response status`.
+   `.env` (gitignored). The worker loads `.env` from its working directory at startup.
+3. Set `voice.auth.type: api_key` and `voice.model: gpt-realtime-2.1`.
+4. Run `aireceptionist config check` and `aireceptionist model-check --business <slug>`.
+5. Restart the worker and place a live test call. Look for `handling call` with no following `call ended with error`.
 
 ### Call transfers fail
 
@@ -361,11 +317,10 @@ RFC 4733 events to LiveKit.
 **Solution**:
 1. Confirm `dtmf.enabled: true` in the business YAML.
 2. Confirm the pressed digit appears in `dtmf.digits` with an `acknowledgment_en`.
-3. Look in `agent.log` for `dtmf:` INFO lines; status `unmapped`,
-   `duplicate_ignored`, or `suppressed_in_flight` indicates the handler ran but
-   chose to skip. `dtmf_events` in the call-end email lists every press the
-   agent received.
-4. If no `dtmf:` log lines appear at all, verify the SIP provider/PBX is
+3. Check `dtmf_events` in the call metadata or the keypad events in the call-end email. Status `unmapped`,
+   `debounced`, or `suppressed_in_flight` indicates the handler ran but
+   chose to skip. Go records these events rather than writing a separate log line for each press.
+4. If no keypad events appear at all, verify the SIP provider/PBX is
    forwarding DTMF as RFC 4733 telephone-events. Some trunks default to in-band
    DTMF which LiveKit cannot relay.
 
@@ -376,13 +331,14 @@ but the call ends up taking a message instead, or stays on the agent.
 
 **Cause**: Either `agent.mode: intake_only` is set (in which case transfer is
 refused by design and Riley pivots to take_message), or the SIP transfer API
-call failed. Check `dtmf_events` in the call-end email for status
-`refused_intake_only` vs `failed`.
+call failed. Check `dtmf_events` in the call metadata: Go records both cases as
+`failed` for the transfer action, whereas upstream used a separate
+`refused_intake_only` status for intake-only mode.
 
 **Solution**:
-1. For `refused_intake_only`: this is intentional. If transfers should be
+1. Check `agent.mode`. In `intake_only` mode the refusal is intentional. If transfers should be
    allowed on this line, change `agent.mode` to `receptionist`.
-2. For `failed`: check the agent log for the underlying SIP API error and
+2. Otherwise check the agent log for `transfer failed` and
    verify `sip.transfer_uri_template` is correct for your trunk.
 
 ### Keypad entry not capturing digits during intake
@@ -396,17 +352,16 @@ ignores the keystrokes or asks the caller to say the number aloud.
 **Solution**:
 1. **Question not marked `input: dtmf`**: keypad capture only activates when
    the intake question is explicitly set to `input: dtmf` in the YAML. If the
-   field is missing or left at the default `voice`, the `sip_dtmf_received`
-   listener never arms for that question and the model never calls
+   field is missing or left at the default `voice`, the keypad capture handler never arms for that question and the model never calls
    `await_keypad_entry`. Check the relevant question block in your business
    YAML and add `input: dtmf` (and optionally `dtmf_length: N`).
 2. **SIP trunk not forwarding DTMF**: the handler relies on LiveKit surfacing
-   keypad events as `sip_dtmf_received`. That requires the SIP trunk to send
+   keypad events as SIP DTMF data packets. That requires the SIP trunk to send
    RFC 2833 / telephone-event (also called RFC 4733) out-of-band DTMF to
    LiveKit. Trunks configured for in-band DTMF (audio tones) bypass LiveKit's
    event layer entirely. Check your SIP trunk or PBX DTMF mode setting and
    switch it to RFC 2833 / telephone-event. Verify by pressing a digit and
-   checking for `dtmf:` INFO log lines in `agent.log` — if none appear, the
+   checking for keypad events in the call metadata — if none appear, the
    trunk is not delivering events.
 3. **Non-SIP participant**: DTMF events from non-SIP participants (e.g., a
    browser WebRTC participant in the LiveKit room during development) are
@@ -416,15 +371,9 @@ ignores the keystrokes or asks the caller to say the number aloud.
    to say the number aloud rather than type it, the KEYPAD ENTRY section of
    the system prompt is not being generated. That section only appears when at
    least one question has `input: dtmf`. Verify the config has `input: dtmf`
-   on the correct question, restart the worker, and inspect the generated
-   system prompt with:
-   ```python
-   from receptionist.config import load_config
-   from receptionist.prompts import build_system_prompt
-   config = load_config("config/businesses/<slug>.yaml")
-   print(build_system_prompt(config))
-   ```
-   Confirm the output includes a KEYPAD ENTRY section.
+   on the correct question and inspect the generated system prompt as described in
+   [Inspecting the Generated System Prompt](development-guide.md#inspecting-the-generated-system-prompt).
+   The worker reloads business YAML for every call, so the next call uses the change.
 
 ### Agent never hangs up, even after caller leaves the line silent
 
@@ -434,8 +383,10 @@ Realtime usage.
 
 **Cause**: `voice.idle.silence_hangup_enabled` is `false`, the
 `away_seconds + silence_grace_seconds` total is too long for the
-business's tolerance, or the SIP trunk sends comfort noise that prevents
-LiveKit's `user_state` from becoming `away`.
+business's tolerance, or the SIP trunk sends comfort noise that repeatedly
+triggers speech detection. Unlike upstream, Go does not use LiveKit's
+`user_state`; it derives "away" from caller speech and keypad input
+(see [DECISIONS.md](../DECISIONS.md) #8).
 
 **Solution**:
 1. Confirm `voice.idle.silence_hangup_enabled: true` in the business YAML
@@ -464,9 +415,9 @@ positive: chit-chat or empathetic interjections containing one of the
 default substrings (e.g. "I'm here to help" used as a greeting).
 
 **Solution**:
-1. Inspect the markdown transcript to see which agent replies were scored
-   unproductive (the `agent.unproductive` INFO logs record `count` and
-   `threshold`).
+1. Inspect the markdown transcript and compare the agent's replies with
+   `voice.idle.unproductive_phrases`. Go does not write a separate log entry
+   for each scored reply.
 2. Trim the `voice.idle.unproductive_phrases` list to drop the noisy
    substring, or raise `voice.idle.unproductive_turn_threshold` (default 5).
 3. To disable entirely, set `voice.idle.unproductive_hangup_enabled: false`.
@@ -487,40 +438,29 @@ to match the longest call your business reasonably needs.
 **Symptom**: A real phone call has CallerID, but call-end emails or
 transcript headers show `Caller: Unknown`.
 
-**Cause**: Current versions capture CallerID three ways:
-1. At `handle_call` snapshot (room scan when the agent picks up).
-2. On every `participant_connected` event.
-3. On every `participant_attributes_changed` event for any `sip.*`
-   attribute, in case the trunk publishes CallerID after the participant
-   has already joined the room.
+**Cause**: `internal/livekit/room.go` reads the caller identity and attributes
+from the first remote participant it sees: when the worker lists existing room
+participants, when a participant connects, or when a remote audio track is
+subscribed. The session snapshots the phone number when the call starts.
+Go does not update that snapshot if the trunk publishes attributes later.
 
-Resolution checks (in order, kind-agnostic since 2026-05):
+Resolution checks (in order):
 - attribute `sip.phoneNumber`
 - attribute `sip.fromUser` (Telnyx setups)
 - attribute `sip.from` (URI or full SIP FROM header)
 - participant identity matching `sip_<digits>` (Asterisk BYOC pattern)
 
 If `Unknown` still appears, the SIP trunk is not exposing CallerID through
-any of those fields.
+any of those fields when the caller is first detected.
 
 **Solution**:
-1. Pull the latest `main` branch. Earlier versions short-circuited on
-   `participant.kind != PARTICIPANT_KIND_SIP`, which made the
-   identity-regex fallback unreachable on BYOC/Asterisk trunks that emit
-   the SIP participant with a different kind value.
-2. Check the always-on INFO logs with `component=agent.callerid` in your
-   agent log stream. Each capture attempt records `participant_identity`,
-   `participant_kind`, and the attribute keys the trunk actually published.
-   The handle-call snapshot also records every remote participant present
-   at pickup time.
-3. If using BYOC/Asterisk, verify your trunk is forwarding caller ID into
+1. If using BYOC/Asterisk, verify your trunk is forwarding caller ID into
    LiveKit. Some SIP setups need explicit caller-ID mapping or header
-   forwarding. The `agent.callerid` logs will show whether the trunk is
-   publishing any `sip.*` attributes at all.
-4. If you've redeployed the fix and still see `Unknown`, ensure your
-   server has cleared any `__pycache__/` directories and that the running
-   process is the one with the new code (check the start-up timestamp
-   against the deploy time).
+   forwarding.
+2. Inspect the caller participant and its attributes in LiveKit during a test
+   call. Check whether the `sip.*` attributes are present.
+3. Ensure the running process is the newly built binary (check the start-up
+   time against the deploy time).
 
 ### One-way audio (caller hears agent but agent does not hear caller, or vice versa)
 
@@ -554,25 +494,23 @@ any of those fields.
 
 **Symptom**: Caller hears their own voice echoed back.
 
-**Cause**: Acoustic echo from the audio pipeline, or noise cancellation not working.
+**Cause**: Acoustic echo from the audio pipeline or the caller's device.
 
 **Solution**:
-1. Verify noise cancellation is active in the agent logs.
-2. Check that `BVCTelephony` is being used for SIP calls (not the WebRTC-optimized `BVC`).
-3. The noise cancellation plugin must be properly installed (`livekit-plugins-noise-cancellation`).
+1. Determine whether the echo occurs with more than one carrier, phone, or test client.
+2. Check the PBX or carrier for echo cancellation settings.
+3. The upstream LiveKit proprietary noise cancellation plugin is not ported to Go; see [PARITY.md](../PARITY.md).
 
 ### Background noise interfering with recognition
 
 **Symptom**: Agent frequently misunderstands the caller or gets confused by background noise.
 
-**Cause**: Noise cancellation not effective enough, or caller in a very noisy environment.
+**Cause**: Caller is in a noisy environment. The Go port does not include the upstream LiveKit proprietary noise cancellation plugin (see [PARITY.md](../PARITY.md)).
 
 **Solution**:
-1. Ensure noise cancellation is enabled and using the correct mode (`BVCTelephony` for SIP).
-2. The noise cancellation plugin should be installed and imported correctly.
-3. For extremely noisy environments, this is a limitation of current noise cancellation technology. The caller may need to move to a quieter location.
-
----
+1. Try a test call from a quieter location to determine whether the caller's environment is the cause.
+2. Use keypad capture (`input: dtmf`) for numeric intake fields, as described in [Intakes Setup](intakes-setup.md).
+3. For extremely noisy environments, the caller may need to move to a quieter location.
 
 ## Agent Behavior Issues
 
@@ -592,9 +530,8 @@ exhausts the per-minute budget and every subsequent response is rejected with
 no speech, so the caller hears dead air until their next utterance triggers a
 fresh (sometimes-successful) attempt.
 
-Note: on `livekit-plugins-openai` < 1.6 this rejection is **not logged at INFO
-level**, so the logs look like clean gaps. Upgrade to >= 1.6 to surface the
-`RealtimeError('response failed: [tokens] rate_limit_exceeded')` lines.
+Look for `realtime error` warnings in the worker log to see the error
+reported by OpenAI.
 
 **Solution** (in order of impact):
 1. **Raise the OpenAI usage tier.** This is the real fix — the June 2026
@@ -613,7 +550,7 @@ level**, so the logs look like clean gaps. Upgrade to >= 1.6 to surface the
 4. **Shorten the system prompt.** Trim FAQs/routing for the tenant; the prompt
    is re-sent every turn, so its size is a per-turn token multiplier.
 
-The built-in safety net (`_RealtimeRecovery`) speaks a brief "One moment." and
+The built-in safety net (`Call.recoverRealtime`, up to three attempts per call) speaks a brief "One moment." and
 re-triggers the response on a recoverable realtime error, so the caller is not
 left in total silence — but it is a mitigation, not a substitute for adequate
 rate-limit headroom.
@@ -626,13 +563,7 @@ rate-limit headroom.
 
 **Solution**:
 1. Make personality instructions more specific and directive.
-2. Inspect the generated system prompt to verify the personality is included:
-   ```python
-   from receptionist.config import load_config
-   from receptionist.prompts import build_system_prompt
-   config = load_config("config/businesses/your-config.yaml")
-   print(build_system_prompt(config))
-   ```
+2. Inspect the generated system prompt to verify the personality is included (see [Inspecting the Generated System Prompt](development-guide.md#inspecting-the-generated-system-prompt)).
 3. Ensure personality does not conflict with behavioral rules at the end of the prompt.
 4. Try more explicit instructions: instead of "be friendly," say "greet the caller warmly, use their name when possible, and express genuine interest in helping them."
 
@@ -684,32 +615,21 @@ personality: |
 ### Intake says it is having trouble recording answers
 
 **Symptom**: During a structured intake, Riley says she is having trouble
-recording answers or falls back to `take_message`. Logs may show
-`unknown AI function record_intake_answer`.
+recording answers or falls back to `take_message`. The transcript may show an
+`Unknown tool: record_intake_answer` result, or the log may show
+`persist partial intake failed` or `persist final intake failed`.
 
-**Cause**: The Realtime session did not have the full tool registry active
-when the model attempted the intake tool call.
+**Cause**: Intake tools are disabled for the selected business, or the intake
+files cannot be written.
 
 **Solution**:
-1. Restart the worker so the post-start tool refresh runs:
-   `powershell -ExecutionPolicy Bypass -File scripts/restart-agent.ps1 -Business <slug>`.
-2. Confirm readiness with `scripts/agent-status.ps1 -Business <slug>`. The
-   status script requires the pidfile PID to be this checkout's
-   `python -m receptionist.agent dev`, a current `agent.generation` file, an
-   `agent restart generation=<token>` marker, a later `registered worker` line,
-   and no unexpected same-checkout orphan agent processes.
-3. Look for `Refreshed realtime tool registry` in `agent.log` for the affected
-   call. If this line is missing, the Realtime session may not have received the
-   full tool list.
-4. If the refresh line is present but the warning continues, capture the latest
-   `unknown AI function` entries and verify the running code includes the
-   current `receptionist/agent.py`. Enabled intakes now fail fast at call setup
-   if the local `Receptionist.tools` list is missing `record_intake_answer` or
-   `finalize_intake`, so continued warnings point at Realtime registration or a
-   stale external worker.
-5. If `agent-status.ps1` reports PID identity, generation, or orphan failures,
-   restart again with `scripts/restart-agent.ps1`. The generation watchdog exits
-   stale local workers when a newer restart writes a different generation token.
+1. Check the `handling call` log line to see which business configuration was used.
+2. Validate that file with `aireceptionist config check <file>` and confirm `intakes.enabled: true`.
+3. Run `aireceptionist tools` (it reads `configs/businesses/`) and confirm `record_intake_answer` and `finalize_intake` are listed. Go sends the complete tool list when the Realtime session starts.
+4. Check that `intakes.submission.file_path` is writable by the worker.
+5. If you are running a background worker, check `aireceptionist status`; stop it with `aireceptionist stop` and start it again with `aireceptionist serve --detach`. For a managed service, use `aireceptionist service status`.
+
+The upstream Windows restart and status scripts and the development worker watchdog are not ported; see [PARITY.md](../PARITY.md).
 
 ### Intake-only line will not transfer calls
 
@@ -738,13 +658,13 @@ complete configured intakes or take callback messages.
 1. Create the messages directory: `mkdir -p messages/`
 2. Check file permissions: the process running the agent must have write access.
 3. Check the `file_path` in your config matches the actual directory.
-4. Look for errors in the agent logs related to file writing.
+4. Look for `message dispatch failed` in the agent logs.
 
 ### Webhook delivery fails
 
 **Symptom**: Agent confirms a message was taken, but the webhook endpoint does not receive it.
 
-**Cause**: The webhook channel POST failed, exhausted retries, or was rejected at config load because the URL points to localhost/private/link-local infrastructure.
+**Cause**: The webhook channel POST failed, exhausted retries, or could not reach its endpoint. Go only warns, rather than rejecting the config, when the URL points to a private or loopback IP address.
 
 **Solution**: Use a public `http://` or `https://` URL and check `.failures/` beside the file message directory:
 
@@ -777,8 +697,9 @@ top-level `email:` config, or an SMTP/Resend transport failure.
    call only returns the parsed address for read-back, and the model never
    called back with `destination_confirmed=true`. Check the transcript for the
    letter-by-letter read-back and the caller's explicit confirmation.
-5. Check `agent.log` for `component=agent.info_packets` if the call-end summary
-   shows `transport_failed`.
+5. If the packet failed, check the `error` field of the corresponding
+   `info_packet_sends` entry in the call metadata, and check the worker log for
+   `email sender` errors.
 
 ### Call-end email has no Summary section
 
@@ -786,36 +707,36 @@ top-level `email:` config, or an SMTP/Resend transport failure.
 is missing.
 
 **Cause**: The AI summary is best-effort by design — any failure (missing API
-key, bad model slug, timeout, HTTP error) logs a warning and the email still
-sends without it. The summary is also only generated in consolidated mode
+key, bad model slug, timeout, HTTP error) causes the email to be sent without a
+summary. Unlike upstream, the Go summarizer does not log these failures. The
+summary is also only generated in consolidated mode
 (`email.triggers.on_call_end: true`).
 
 **Solution**:
 1. Verify `OPENAI_API_KEY` (or whatever env var `email.summary.api_key_env`
-   names) is set on the worker host — a "call summary skipped: env ... is not
-   set" warning means it isn't.
-2. Check `journalctl -u receptionist` (or `agent.log`) for lines with
-   `component=email.summary`. The warning includes the HTTP status: `401`
-   means a bad API key, `404` means `email.summary.model` is misspelled or has
-   been retired by OpenAI. `python -m receptionist.model_check` tests it and
-   names a replacement.
+   names) is set on the worker host.
+2. Run `aireceptionist model-check --business <slug>` to test the configured
+   models. An invalid key or a misspelled or retired `email.summary.model`
+   prevents summary generation.
 3. Confirm `email.summary.enabled` is not set to `false` in the business YAML.
-4. If the warning says the request failed or timed out, the default timeout is
-   20 seconds — increase `email.summary.timeout_seconds`.
+4. If requests may be timing out, increase `email.summary.timeout_seconds`
+   (default 20 seconds).
 
 ### Call-end email never arrives after the caller hangs up
 
-**Symptom**: `on_call_ended entered` is logged for a call, but no
-`SMTPSender sent` line follows before `process exiting`.
+**Symptom**: A call ended, but no call-end email arrives.
 
-**Cause**: On 0.2.0 and earlier the job process could exit before the summary
-and email finished.
+**Cause**: The email sender failed to initialize, sending failed, or the worker
+shut down before finalization completed.
 
-**Solution**: Upgrade. Later versions hold job shutdown open until delivery
-completes. The message, intake, and transcript files are written to disk either
-way, so affected calls can be recovered from `messages/` and `transcripts/`. If
-you see `call-end processing did not complete before shutdown`, delivery took
-longer than 75 seconds; check the SMTP or Resend errors just before it.
+**Solution**:
+1. Check the worker log for `email sender`, `call-end email failed` and `drain timeout; cancelling running jobs`.
+2. Run `aireceptionist messages list-failures`.
+3. Confirm `email.triggers.on_call_end` is enabled.
+
+Finalization in Go uses its own context with a 60-second timeout. On shutdown,
+the worker waits up to 30 seconds for running calls. Message, intake and
+transcript files can be used to recover information from affected calls.
 
 ### Message files have wrong timestamps
 
@@ -825,12 +746,16 @@ longer than 75 seconds; check the SMTP or Resend errors just before it.
 
 **Solution**: This is by design. Message timestamps are stored in UTC for consistency. Convert to the business timezone when displaying:
 
-```python
-from datetime import datetime
-from zoneinfo import ZoneInfo
-
-utc_time = datetime.fromisoformat(message_data["timestamp"])
-local_time = utc_time.astimezone(ZoneInfo("America/New_York"))
+```go
+utcTime, err := time.Parse(time.RFC3339Nano, msg.Timestamp)
+if err != nil {
+	return err
+}
+loc, err := time.LoadLocation("America/New_York")
+if err != nil {
+	return err
+}
+localTime := utcTime.In(loc)
 ```
 
 ---
@@ -841,12 +766,12 @@ local_time = utc_time.astimezone(ZoneInfo("America/New_York"))
 
 **Symptom**: Noticeable delay (>2 seconds) between the caller finishing speaking and the agent responding.
 
-**Cause**: Network latency to OpenAI, slow config loading, or CPU-bound operations on the event loop.
+**Cause**: Network latency to OpenAI, slow config loading, or CPU or disk contention on the worker host.
 
 **Solution**:
 1. Check network latency to OpenAI API endpoints.
 2. Deploy the agent in a region close to both LiveKit and OpenAI (US East is typically optimal for both).
-3. Ensure no synchronous/blocking operations are running on the event loop (all I/O should use `asyncio.to_thread()`).
+3. Check that the storage used for messages, transcripts and recordings is responsive; local file writes happen while the message tool is running.
 4. Check system resources — CPU and memory should not be at capacity.
 
 ### Agent becomes unresponsive during high call volume
@@ -869,59 +794,58 @@ local_time = utc_time.astimezone(ZoneInfo("America/New_York"))
 **Solution**:
 1. Restart the agent process periodically (configure your process manager for periodic restarts).
 2. Monitor memory usage over time and report specific patterns in a GitHub issue.
-3. Check Python version — newer versions may have improved garbage collection.
+3. Collect a Go heap profile in a development build to investigate retained memory, or rebuild with a newer supported Go release.
 
 ---
 
 ## Development and Testing Issues
 
-### Tests fail with import errors
+### Tests fail because dependencies are missing
 
-**Symptom**: `python -m pytest tests/ -v` fails with `ModuleNotFoundError`.
+**Symptom**: `go test ./...` reports missing modules or packages.
 
-**Cause**: The package is not installed in the virtual environment.
+**Cause**: Go module dependencies have not been downloaded, or the command is not running in the repository root.
 
 **Solution**:
 ```bash
-# Ensure virtual environment is activated
-source .venv/bin/activate  # or .venv\Scripts\activate on Windows
-
-# Install in editable mode
-pip install -e .
+# Download the modules listed in go.mod
+go mod download
 
 # Run tests
-python -m pytest tests/ -v
+go test ./...
 ```
 
 ### Tests pass but agent fails to start
 
-**Symptom**: The unit tests pass, but `python -m receptionist.agent dev` fails.
+**Symptom**: The unit tests pass, but `aireceptionist serve` fails.
 
 **Cause**: Tests do not require LiveKit/OpenAI credentials, but the agent does.
 
 **Solution**:
-1. Verify `.env` file exists and contains all required variables.
-2. Check that `python-dotenv` is installed and loading the file.
+1. Verify `.env` file exists in the working directory and contains all required variables.
+2. Remember that existing environment variables override `.env`, and `.env` overrides the app config file selected with `--config`.
 3. Try exporting the variables directly to isolate the issue:
    ```bash
    export LIVEKIT_URL=wss://...
    export LIVEKIT_API_KEY=...
    export LIVEKIT_API_SECRET=...
    export OPENAI_API_KEY=sk-...
-   python -m receptionist.agent dev
+   aireceptionist serve
+   ```
+4. If the log says `LiveKit audio requires a cgo build with libopus; rebuild with CGO_ENABLED=1`, install the audio development packages and rebuild:
+   ```bash
+   CGO_ENABLED=1 go build -o bin/aireceptionist ./cmd/aireceptionist
    ```
 
-### Python version incompatibility
+### Go version incompatibility
 
-**Symptom**: Syntax errors or missing standard library modules.
+**Symptom**: The build fails because `go.mod` requires a newer Go version.
 
-**Cause**: Running on Python <3.11.
+**Cause**: Running a Go release older than 1.27.3.
 
 **Solution**:
-1. Check your Python version: `python --version`
-2. Ensure Python 3.11 or later is installed.
-3. If you have multiple Python versions, specify explicitly: `python3.11 -m venv .venv`
-4. The `zoneinfo` module (used for timezone handling) is in the standard library from Python 3.9+, but other features may require 3.11+.
+1. Check your Go version: `go version`
+2. Install Go 1.27.3 or later, as required by `go.mod`.
 
 ---
 
@@ -930,11 +854,15 @@ python -m pytest tests/ -v
 If you cannot resolve your issue using this guide:
 
 1. **Search existing issues**: Check the GitHub Issues page for similar problems.
-2. **Enable verbose logging**: Run with maximum logging to capture detailed output for debugging.
+2. **Reproduce offline**: Run `aireceptionist demo --scenario message -v`, or the scenario closest to the problem, to see scripted call behavior.
 3. **Open a new issue**: Include the following information:
-   - Python version (`python --version`)
+   - Go version (`go version`) and the repository commit (`git rev-parse --short HEAD`)
    - Operating system and version
    - Relevant log output (sanitize any API keys or sensitive data)
    - Steps to reproduce the issue
    - Configuration file (sanitize phone numbers and business details)
 4. **Community discussions**: Use GitHub Discussions for questions, ideas, and general help.
+
+---
+
+_Adapted from [kirklandsig/AIReceptionist](https://github.com/kirklandsig/AIReceptionist) (AGPL-3.0) at `af66c9f`; modified for the Go port._

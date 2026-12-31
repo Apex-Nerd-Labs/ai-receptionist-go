@@ -37,7 +37,7 @@ account**. If you're trying to integrate a personal gmail.com calendar, use
 
 Move the downloaded JSON into the project:
 
-```
+```bash
 mkdir -p secrets/<business-slug>
 mv ~/Downloads/<project>-<hash>.json secrets/<business-slug>/google-calendar-sa.json
 chmod 600 secrets/<business-slug>/google-calendar-sa.json
@@ -58,7 +58,7 @@ errors on any call to the calendar.
 
 ### 4. Configure the business YAML
 
-Add to `config/businesses/<business-slug>.yaml`:
+Add to `configs/businesses/<business-slug>.yaml`:
 
 ```yaml
 calendar:
@@ -76,9 +76,7 @@ calendar:
 
 ### 5. Verify
 
-Start the agent in dev mode and place a test call. Ask the AI to check
-availability for a specific time. Logs should show `GoogleCalendarClient:
-created event ...` on successful bookings.
+Validate the file with `aireceptionist config check` and confirm that `aireceptionist tools` lists `check_availability` and `book_appointment` (that command reads `configs/businesses/`). Then run `aireceptionist serve` and place a test call. Ask the AI to check availability for a specific time. The call transcript and call metadata record the `appointment_booked` outcome on a successful booking. If the calendar client cannot be created, the worker logs `calendar client` as an error. You can also run `aireceptionist demo --scenario booking` to try the booking flow with a mock calendar.
 
 ## Path B: OAuth 2.0 (personal gmail, or any account)
 
@@ -93,7 +91,7 @@ created event ...` on successful bookings.
 
 ### 2. Save the client JSON
 
-```
+```bash
 mkdir -p secrets/<business-slug>
 mv ~/Downloads/client_secret_<...>.json secrets/<business-slug>/google-calendar-oauth-client.json
 chmod 600 secrets/<business-slug>/google-calendar-oauth-client.json
@@ -101,28 +99,29 @@ chmod 600 secrets/<business-slug>/google-calendar-oauth-client.json
 
 ### 3. Run the setup CLI
 
-```
-python -m receptionist.booking setup <business-slug>
+```bash
+aireceptionist booking setup <business-slug>
 ```
 
 This opens a browser window. Sign in with the Google account whose calendar
-you want to use. Approve the requested scopes (you'll see a single scope:
-"See and edit events on all your calendars"). The CLI catches the redirect,
+you want to use. Approve the requested scopes (calendar events and free/busy information). Add `--no-browser` to only print the authorization URL. The CLI catches the redirect,
 extracts the refresh token, and writes it to
 `secrets/<business-slug>/google-calendar-oauth.json` with `0600` permissions.
 
 Example successful output:
 
-```
+```text
 Starting OAuth flow for mdasr...
-A browser window will open. Sign in with the Google account whose calendar
-you want to use for appointment booking.
+Sign in with the Google account whose calendar should be used for booking.
 
-...your browser opens...
+Open this URL to authorize:
 
+https://accounts.google.com/...
+
+Waiting for the browser redirect...
 [OK] OAuth token saved to secrets/mdasr/google-calendar-oauth.json (permissions: 0600)
 [OK] Set auth.type: "oauth" and auth.oauth_token_file: "./secrets/mdasr/google-calendar-oauth.json" in
-     config/businesses/mdasr.yaml
+     configs/businesses/mdasr.yaml
 ```
 
 ### 4. Configure the business YAML
@@ -147,7 +146,7 @@ Same as the service account path — place a test call.
 
 ## Troubleshooting
 
-### `403 Forbidden` on free/busy queries
+### `google calendar HTTP 403` on free/busy queries
 
 - **Service account path:** the calendar hasn't been shared with the service
   account email. Re-check step A.3.
@@ -155,7 +154,7 @@ Same as the service account path — place a test call.
   access to the `calendar_id` you configured. Double-check the ID is a
   calendar the signed-in account can write to.
 
-### `HttpError 404: Not Found` on a calendar ID
+### `google calendar HTTP 404` on a calendar ID
 
 The `calendar_id` in the YAML doesn't match an accessible calendar. For a
 shared calendar, find the full ID in the Google Calendar UI → calendar
@@ -163,10 +162,9 @@ settings → **Calendar ID** (a long email-shaped string).
 
 ### OAuth token file has overly permissive permissions
 
-The agent refuses to start on Unix if the OAuth token file is readable by
-group or other. Fix with:
+The setup command writes the OAuth token file with `0600`. If you copied or changed the file, restore restricted permissions with:
 
-```
+```bash
 chmod 600 secrets/<business>/google-calendar-oauth.json
 ```
 
@@ -176,9 +174,9 @@ OAuth refresh tokens eventually expire (Google's policy varies; typically
 after ~6 months of inactivity, or when the user revokes the consent). Re-run
 the setup CLI to refresh:
 
-```
+```bash
 rm secrets/<business>/google-calendar-oauth.json
-python -m receptionist.booking setup <business-slug>
+aireceptionist booking setup <business-slug>
 ```
 
 ### The agent can see availability but can't book
@@ -199,7 +197,7 @@ right permissions. Delete the token file and re-run setup.
 
 **OAuth:**
 1. Delete `secrets/<business>/google-calendar-oauth.json`
-2. Re-run `python -m receptionist.booking setup <business-slug>`
+2. Re-run `aireceptionist booking setup <business-slug>`
 3. Restart the agent
 
 ## Per-business isolation
@@ -223,5 +221,9 @@ others).
   given, `sendUpdates=none` is used and no email is sent
 - For staff-side notifications (separate from caller invites), enable the
   `on_booking` email trigger on the business's `email.triggers` config
-- Call IDs (LiveKit room names) are included in event descriptions so staff
+- Call IDs (LiveKit job IDs) are included in event descriptions so staff
   can cross-reference events with call transcripts
+
+---
+
+_Adapted from [kirklandsig/AIReceptionist](https://github.com/kirklandsig/AIReceptionist) (AGPL-3.0) at `af66c9f`; modified for the Go port._

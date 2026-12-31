@@ -8,6 +8,14 @@ Licensed under AGPL-3.0, same as upstream. See `LICENSE` and `NOTICE`.
 
 FAQ answers, call transfers, message taking (file, webhook, email), consolidated call-end emails with an AI summary and transcript, structured intakes by voice or keypad, Google Calendar booking, a DTMF menu, consent-gated info packets, recording (local or S3 through LiveKit Egress) with a consent preamble, JSON/Markdown transcripts, retention sweeps, multi-language prompts, a daily model check, multi-business config selection, after-hours handling, idle safety nets, intake-only mode and `end_call`. See `PARITY.md`.
 
+## Documentation
+
+See the [documentation index](docs/README.md) for the adapted upstream guides:
+
+- **Setup:** [Telephony Setup](docs/telephony-setup.md), [RingCentral + Twilio Setup](docs/ringcentral-setup.md), [Multi-Business Setup](docs/multi-business-setup.md), [Google Calendar Setup](docs/google-calendar-setup.md), [Intake Setup](docs/intakes-setup.md)
+- **Reference:** [Configuration Reference](docs/configuration-reference.md), [Function Tools Reference](docs/function-tools-reference.md), [Architecture](docs/architecture.md)
+- **Operations and development:** [Deployment Guide](docs/deployment-guide.md), [Troubleshooting](docs/troubleshooting.md), [Development Guide](docs/development-guide.md)
+
 ## Requirements
 
 - Go 1.27 (go.mod requires 1.27.3).
@@ -43,8 +51,8 @@ Other offline commands:
 ## Run for real
 
 1. Copy `.env.example` to `.env` and fill in the values (or export them). A `.env` in the working directory is loaded; existing environment variables win.
-2. Put business YAML files in `configs/businesses/`. Upstream YAML files load unchanged. The config is picked from job metadata `config`, then `RECEPTIONIST_CONFIG`, then the first YAML alphabetically.
-3. Point a LiveKit SIP dispatch rule at the agent name (`RECEPTIONIST_AGENT_NAME`, default `receptionist`).
+2. Put business YAML files in `configs/businesses/` (see the [Configuration Reference](docs/configuration-reference.md)). Upstream YAML files load unchanged. The config is picked from job metadata `config`, then `RECEPTIONIST_CONFIG`, then the first YAML alphabetically.
+3. Point a LiveKit SIP dispatch rule at the agent name (`RECEPTIONIST_AGENT_NAME`, default `receptionist`); see [Deployment Guide](docs/deployment-guide.md#connecting-sip-trunk-to-livekit).
 4. Start the worker:
 
 ```bash
@@ -115,7 +123,7 @@ Daily model check (schedule with cron or a timer):
 ./bin/aireceptionist model-check [--business NAME]
 ```
 
-Google Calendar: service-account JSON and stored OAuth refresh-token files are supported. To create an OAuth token, save a Desktop-app OAuth client JSON as `secrets/<business>/google-calendar-oauth-client.json` and run `./bin/aireceptionist booking setup <business>` (add `--no-browser` to only print the URL). It writes `secrets/<business>/google-calendar-oauth.json` with mode 0600.
+Google Calendar ([setup guide](docs/google-calendar-setup.md)): service-account JSON and stored OAuth refresh-token files are supported. To create an OAuth token, save a Desktop-app OAuth client JSON as `secrets/<business>/google-calendar-oauth-client.json` and run `./bin/aireceptionist booking setup <business>` (add `--no-browser` to only print the URL). It writes `secrets/<business>/google-calendar-oauth.json` with mode 0600.
 
 ## LiveKit integration test (optional)
 

@@ -118,7 +118,7 @@ Each `case_types[*]` entry has:
 | `key` | string | Yes | Canonical identifier passed to `record_intake_answer(case_type=...)`. Stable across question rewording. |
 | `display_name` | string | Yes | Human-readable label shown in the email subject and in Riley's English speech. |
 | `display_name_es` | string | No | Spanish display name. Used in Spanish-language calls. |
-| `google_form_id` | string | No | Used by the sync CLI only. Not consulted at call time. |
+| `google_form_id` | string | No | Accepted for compatibility with upstream; not used by Go. |
 | `questions` | list | Yes (≥1) | Question script. |
 
 Each `questions[*]` entry has:
@@ -185,7 +185,7 @@ using the normal digit-by-digit readback for `critical` fields.
 
 ### DTMF auto-enablement
 
-The `sip_dtmf_received` listener wires automatically when **any** question has
+The `Call.onDTMF` handler processes keypad input automatically when **any** question has
 `input: dtmf`, even if the business has no `dtmf:` menu block configured. There
 is nothing else to enable — add `input: dtmf` to a question and keypad capture
 works for that question. The menu handler and capture buffer share one event
@@ -226,7 +226,7 @@ When `finalize_intake` is called, two artifacts are produced.
 
 **1. Structured JSON file** under `submission.file_path`:
 
-```
+```text
 messages/<slug>/intakes/
 ├── intake_20260519_184530_room-abc.final.json
 ```
@@ -271,7 +271,7 @@ embedded at the bottom.
 
 After every `record_intake_answer` call, a partial JSON file is written:
 
-```
+```text
 messages/<slug>/intakes/intake_room-abc.partial.json
 ```
 
@@ -427,3 +427,9 @@ See also:
 
 - [`configuration-reference.md`](configuration-reference.md#intakes) — full schema reference
 - [`function-tools-reference.md`](function-tools-reference.md) — `record_intake_answer` and `finalize_intake` details
+
+To try this flow offline, run `aireceptionist demo --scenario intake-keypad-packet`.
+
+---
+
+_Adapted from [kirklandsig/AIReceptionist](https://github.com/kirklandsig/AIReceptionist) (AGPL-3.0) at `af66c9f`; modified for the Go port._

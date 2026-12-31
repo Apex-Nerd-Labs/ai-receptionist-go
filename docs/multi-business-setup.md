@@ -19,7 +19,6 @@ This guide explains how to run a single AI Receptionist deployment that handles 
 - [Example: Three-Business Setup](#example-three-business-setup)
 - [Monitoring Multiple Businesses](#monitoring-multiple-businesses)
 - [Scaling Considerations](#scaling-considerations)
-- [Common Patterns](#common-patterns)
 - [Troubleshooting Multi-Business Issues](#troubleshooting-multi-business-issues)
 
 ---
@@ -28,7 +27,7 @@ This guide explains how to run a single AI Receptionist deployment that handles 
 
 AI Receptionist supports a multi-tenant architecture where a single running agent process serves multiple businesses. Each inbound call is routed to the correct business configuration based on metadata attached to the SIP dispatch rule in LiveKit.
 
-```
+```text
 Phone Number A ──► SIP Trunk A ──► Dispatch Rule (config: "acme-dental")  ──┐
                                                                               │
 Phone Number B ──► SIP Trunk B ──► Dispatch Rule (config: "smith-law")    ──┤── Agent
@@ -40,7 +39,7 @@ Each call gets:
 - Its own YAML configuration (greeting, FAQs, hours, routing, etc.)
 - Its own voice and personality
 - Its own message storage
-- Complete isolation from other businesses
+- Separate configuration and call state (storage and credentials are separate only if the YAML files configure them that way)
 
 ---
 
@@ -52,33 +51,29 @@ When a call arrives, the agent determines which business configuration to use th
 
 1. **LiveKit creates a room** for the incoming call.
 2. **Job metadata** is attached to the room based on the SIP dispatch rule. This metadata contains a `"config"` key with the business slug.
-3. **`load_business_config(ctx)`** in `agent.py`:
-   a. Reads `ctx.job.metadata` and looks for the `"config"` key.
-   b. Validates the slug against `^[a-zA-Z0-9_-]+$` (security: path traversal protection).
-   c. Loads `config/businesses/<slug>.yaml`.
-4. If no metadata is found, the agent **falls back** to the first YAML file (alphabetically) in `config/businesses/`.
+3. **`selectConfig`** in `cmd/aireceptionist`:
+   a. Reads the job metadata (`job.Metadata`) and looks for the `"config"` key.
+   b. Reduces the value to its base name and strips any `.yaml` suffix.
+   c. Loads `configs/businesses/<slug>.yaml` (or the directory set with `--config-dir`) with `config.Load`.
+4. If no metadata config is found, the agent **falls back** to `RECEPTIONIST_CONFIG`, then to the first YAML file (alphabetically) in `configs/businesses/`.
 
 ### The Metadata Flow
 
-```
+```text
 SIP Dispatch Rule
   metadata: '{"config": "acme-dental"}'
        │
        ▼
-LiveKit Room Created
-  room.metadata → '{"config": "acme-dental"}'
+LiveKit assigns a job to the worker
+  job.Metadata → {"config": "acme-dental"}
        │
        ▼
-Agent handle_call()
-  ctx.job.metadata → {"config": "acme-dental"}
+selectConfig() in cmd/aireceptionist
+  name = "acme-dental"
+  path = "configs/businesses/acme-dental.yaml"
        │
        ▼
-load_business_config()
-  slug = "acme-dental"
-  path = "config/businesses/acme-dental.yaml"
-       │
-       ▼
-BusinessConfig loaded and validated
+config.BusinessConfig loaded and validated
 ```
 
 ---
@@ -87,10 +82,10 @@ BusinessConfig loaded and validated
 
 ### Step 1: Create Business Configurations
 
-Create a separate YAML file for each business in `config/businesses/`:
+Create a separate YAML file for each business in `configs/businesses/`:
 
-```
-config/businesses/
+```text
+configs/businesses/
 ├── acme-dental.yaml
 ├── smith-law.yaml
 └── city-clinic.yaml
@@ -188,12 +183,12 @@ Then create the rule with `lk sip dispatch create acme-dental-dispatch.json`. Re
 Deploy a single agent instance. It will handle calls for all businesses:
 
 ```bash
-python -m receptionist.agent start
+aireceptionist serve
 ```
 
 The agent automatically selects the correct configuration for each call based on the dispatch rule metadata. No code changes are needed to support multiple businesses.
 
-For the RingCentral law-firm path, see [RingCentral + Twilio Setup](ringcentral-setup.md). That guide uses the same metadata pattern with `{"config":"<your-slug>"}` and a Twilio DID added to the RingCentral reception group as an external member. The tracked template is `config/businesses/example-workers-comp.yaml`.
+For the RingCentral law-firm path, see [RingCentral + Twilio Setup](ringcentral-setup.md). That guide uses the same metadata pattern with `{"config":"<your-slug>"}` and a Twilio DID added to the RingCentral reception group as an external member. The tracked template is `configs/businesses/example-workers-comp.yaml`.
 
 ---
 
@@ -201,8 +196,8 @@ For the RingCentral law-firm path, see [RingCentral + Twilio Setup](ringcentral-
 
 ### Directory Structure
 
-```
-config/businesses/
+```text
+configs/businesses/
 ├── acme-dental.yaml         # Acme Dental configuration
 ├── smith-law.yaml            # Smith Law Firm configuration
 ├── city-clinic.yaml          # City Clinic configuration
@@ -227,15 +222,15 @@ While each YAML file is independent, you can establish conventions across busine
 
 For organizations managing many similar businesses (e.g., a franchise), maintain a template:
 
-```
-config/businesses/
-├── _template-dental.yaml     # Template (underscore prefix = not auto-loaded)
+```text
+configs/businesses/
+├── _template-dental.yaml     # Naming convention only
 ├── acme-dental.yaml          # Based on template
 ├── bright-dental.yaml        # Based on template
 └── smile-dental.yaml         # Based on template
 ```
 
-The underscore prefix is a convention. Config slugs starting with `_` are still valid but typically indicate templates, not active configs.
+The underscore prefix is only a convention. Go treats every `.yaml` file in the directory as a business configuration, including underscore-prefixed files: they can be selected as the alphabetical fallback and are checked by `aireceptionist config check` and `aireceptionist model-check`. Keep templates outside `configs/businesses/`.
 
 ---
 
@@ -294,7 +289,7 @@ Here is a complete example of setting up three businesses on a single deployment
 
 ### Business 1: Acme Dental
 
-**config/businesses/acme-dental.yaml**:
+**configs/businesses/acme-dental.yaml**:
 ```yaml
 business:
   name: "Acme Dental"
@@ -346,7 +341,7 @@ messages:
 
 ### Business 2: Smith Law Firm
 
-**config/businesses/smith-law.yaml**:
+**configs/businesses/smith-law.yaml**:
 ```yaml
 business:
   name: "Smith & Associates Law Firm"
@@ -403,7 +398,7 @@ messages:
 
 ### Business 3: City Clinic
 
-**config/businesses/city-clinic.yaml**:
+**configs/businesses/city-clinic.yaml**:
 ```yaml
 business:
   name: "City Health Clinic"
@@ -494,7 +489,7 @@ mkdir -p messages/city-clinic
 ### Start the Agent
 
 ```bash
-python -m receptionist.agent start
+aireceptionist serve
 ```
 
 One process now handles all three businesses.
@@ -505,16 +500,16 @@ One process now handles all three businesses.
 
 ### Log Differentiation
 
-Agent logs include the room name, which contains the business-specific prefix:
+The worker logs the room name when it receives a job and the configuration path when the call starts:
 
-```
-[call-acme-abc123] Session started, config: acme-dental
-[call-smith-def456] Session started, config: smith-law
-[call-acme-abc123] Tool call: lookup_faq("insurance")
-[call-clinic-ghi789] Session started, config: city-clinic
+```text
+level=INFO msg="job assigned" job_id=AJ_example1 room=call-acme-abc123
+level=INFO msg="handling call" job=AJ_example1 config=configs/businesses/acme-dental.yaml
+level=INFO msg="job assigned" job_id=AJ_example2 room=call-smith-def456
+level=INFO msg="handling call" job=AJ_example2 config=configs/businesses/smith-law.yaml
 ```
 
-Use the room prefix to filter logs per business.
+Use the room prefix or the `config` path to filter logs per business.
 
 ### Message Monitoring
 
@@ -614,3 +609,7 @@ messages:
     - type: "file"
       file_path: "messages/business-b/"
 ```
+
+---
+
+_Adapted from [kirklandsig/AIReceptionist](https://github.com/kirklandsig/AIReceptionist) (AGPL-3.0) at `af66c9f`; modified for the Go port._

@@ -1,6 +1,6 @@
 # Configuration Reference
 
-This document is a complete reference for the YAML business configuration file used by AI Receptionist. Every field, validation rule, default value, and example is documented here.
+This document is a complete reference for the YAML business configuration file used by AI Receptionist. The global `--config` option selects the separate application settings file (`aireceptionist.yaml`), not a business YAML; see [App settings](../README.md#app-settings). Every field, validation rule, default value, and example is documented here.
 
 ---
 
@@ -39,7 +39,11 @@ This document is a complete reference for the YAML business configuration file u
 
 Each business served by AI Receptionist is defined by a single YAML configuration file. This file controls every aspect of the receptionist's behavior: how it greets callers, what it knows about the business, when the business is open, where to transfer calls, and how to handle messages.
 
-Configuration files are validated at load time using Pydantic models defined in `receptionist/config.py`. Invalid configurations produce clear error messages and prevent the agent from starting with bad data.
+Configuration files are parsed and validated by `internal/config` (`config.Load` and `config.Parse`). Each call loads its business configuration, so an invalid file fails that call with a `config load failed` log entry. Validate files before starting with:
+
+```bash
+aireceptionist config check configs/businesses/example-dental.yaml
+```
 
 ---
 
@@ -47,28 +51,28 @@ Configuration files are validated at load time using Pydantic models defined in 
 
 Configuration files live in:
 
-```
-config/businesses/<slug>.yaml
+```text
+configs/businesses/<slug>.yaml
 ```
 
 The `<slug>` is an alphanumeric identifier (plus hyphens and underscores) used to reference the config. Examples:
 
-```
-config/businesses/example-dental.yaml
-config/businesses/example-workers-comp.yaml
-config/businesses/smith-law-firm.yaml
-config/businesses/downtown_clinic.yaml
+```text
+configs/businesses/example-dental.yaml
+configs/businesses/example-workers-comp.yaml
+configs/businesses/smith-law-firm.yaml
+configs/businesses/downtown_clinic.yaml
 ```
 
-**Slug validation**: Must match `^[a-zA-Z0-9_-]+$`. No spaces, no path separators, no special characters. This is enforced for security (path traversal prevention).
+**Slug names**: Use only letters, digits, hyphens and underscores (`^[a-zA-Z0-9_-]+$`). Go does not enforce that pattern on the selected slug, but `selectConfig` takes only the base name of the value, so the file is always located directly inside the business config directory. Change that directory with `serve --config-dir`.
 
 The checked-in `example-workers-comp.yaml` is a concrete RingCentral/Twilio
 workers' compensation law-firm template using generic placeholder values
 (business name `Example Workers' Comp Law`, persona `Alex`, intake email
 `intake@example.com`, Resend env var `EXAMPLE_RESEND_API_KEY`). Copy it to
-a tenant-specific local YAML (e.g. `config/businesses/<your-slug>.yaml`) for
-deployment, then replace those placeholders with real values. Any business
-YAML other than the tracked `example-*.yaml` files is gitignored by design.
+a tenant-specific local YAML (e.g. `configs/businesses/<your-slug>.yaml`) for
+deployment, then replace those placeholders with real values. Unlike upstream, Go does not
+gitignore custom business YAML files. Add tenant-specific files to `.gitignore` or `.git/info/exclude` if they contain private data.
 
 ---
 
@@ -254,8 +258,8 @@ Voice configuration for the OpenAI Realtime API.
 |-------|------|----------|---------|-------------|
 | `voice_id` | string | No | `"marin"` | The OpenAI voice to use for the receptionist. |
 | `model` | string | No | `"gpt-realtime-2.1"` | The OpenAI Realtime model to use. |
-| `auth` | object | No | omitted | Per-business auth source for Realtime. If omitted, the LiveKit OpenAI plugin uses `OPENAI_API_KEY` exactly as before. **GA Realtime requires a standard `sk-` API key**; ChatGPT/Codex OAuth (`oauth_codex`) no longer authenticates Realtime as of the 2026-06-03 beta sunset, and loading a YAML that still uses it logs a `WARNING` at startup. |
-| `reasoning_effort` | string or null | No | `null` | Reasoning effort for reasoning-capable Realtime models (`gpt-realtime-2.1`). One of `minimal`, `low`, `medium`, `high`. Lower effort can reduce latency and output-token usage. Leave `null` for the model default. Only applied when the installed `livekit-plugins-openai` (>= 1.6) exposes the `reasoning` parameter; ignored with a warning otherwise. |
+| `auth` | object | No | omitted | Per-business auth source for Realtime. If omitted, the worker uses `OPENAI_API_KEY`. Use a standard API key; ChatGPT/Codex sign-in is not ported. |
+| `reasoning_effort` | string or null | No | `null` | Reasoning effort for reasoning-capable Realtime models (`gpt-realtime-2.1`). One of `minimal`, `low`, `medium`, `high`. Lower effort can reduce latency and output-token usage. Leave `null` for the model default. The Go Realtime client sends this setting when it is configured. |
 | `max_response_output_tokens` | int or null | No | `null` | Hard cap on tokens per model response. A finite cap protects against a runaway response exhausting the account's per-minute token rate limit — the cause of mid-call dead air on rate-limited OpenAI tiers. Leave `null` for the model default. |
 
 **Available models** (GA Realtime):
@@ -267,7 +271,7 @@ Voice configuration for the OpenAI Realtime API.
 | `gpt-realtime-2` | **Deprecated by OpenAI**, shuts down 2027-06-01 — use `gpt-realtime-2.1` |
 | `gpt-realtime` | **Deprecated by OpenAI**, shuts down 2027-01-20 — use `gpt-realtime-2.1` |
 | `gpt-realtime-mini` | **Deprecated by OpenAI**, shuts down 2027-01-20 — use `gpt-realtime-2.1-mini` |
-| `gpt-live-1`, `-1.1`, `-1.2` | **Not supported.** Uses OpenAI's separate Live API (per-minute billing) and needs a different LiveKit model class; not a drop-in for `voice.model` |
+| `gpt-live-1`, `-1.1`, `-1.2` | **Not supported.** Uses OpenAI's separate Live API (per-minute billing) and needs different client support; not a drop-in for `voice.model` |
 
 Check the official OpenAI model pages for current
 [`gpt-realtime-2.1`](https://developers.openai.com/api/docs/models/gpt-realtime-2.1)
@@ -303,10 +307,10 @@ voice:
 #### `voice.auth`
 
 `voice.auth` is optional. If you omit it, the agent keeps the original
-behavior: the LiveKit OpenAI plugin reads `OPENAI_API_KEY` from the process
+behavior: the worker reads `OPENAI_API_KEY` from the process
 environment.
 
-When `voice.auth` is present, it is strict. The configured source must
+When `voice.auth` uses `api_key` with an `env` value, or `oauth_static`, it is strict. The configured source must
 resolve successfully; the agent will not silently fall back to a global
 `OPENAI_API_KEY` if a business-specific auth source is missing.
 
@@ -326,80 +330,7 @@ voice:
 
 ##### ChatGPT / Codex OAuth auth
 
-> ⚠️ **Deprecated / no longer functional (2026-06-03).** OpenAI sunset the
-> Realtime *Beta* API; the GA Realtime endpoint **rejects ChatGPT/Codex OAuth
-> tokens** (the handshake fails with HTTP 500 and the caller hears dead air).
-> Use **API key auth** above with a standard `sk-...` key. The description below
-> is retained for historical reference only. See
-> [Troubleshooting → "Realtime handshake fails with `500` / Beta API sunset"](troubleshooting.md).
-
-Use the Codex CLI / ChatGPT-login OAuth access token. This lets a business use
-the signed-in ChatGPT account's subscription entitlements for OpenAI Realtime
-instead of an `OPENAI_API_KEY`, when that account has access to the configured
-model. The agent reads
-`tokens.access_token` from the JSON file and passes it as the Realtime bearer
-token. If the access token is expired or within 60 seconds of expiring, the
-agent uses `tokens.refresh_token` to refresh it through OpenAI's OAuth token
-endpoint and writes the rotated tokens back to the same file.
-
-```yaml
-voice:
-  voice_id: "marin"
-  model: "gpt-realtime-2.1"
-  auth:
-    type: "oauth_codex"
-    path: "~/.codex/auth.json"  # default
-```
-
-This path is best for local development or smoke-testing OAuth access. For
-multi-tenant production, prefer per-business token files or API keys rather
-than sharing one user login across all businesses.
-
-To create a per-business token file, run:
-
-```bash
-python -m receptionist.voice setup example-dental
-```
-
-If the target token file is already usable, the setup command validates it and
-updates the YAML without logging in again. Otherwise, it launches `codex login`,
-copies the resulting Codex auth file to `secrets/<business>/openai_auth.json`,
-validates the token, and updates the business YAML in place:
-
-```yaml
-voice:
-  voice_id: "marin"
-  model: "gpt-realtime-2.1"
-  auth:
-    type: "oauth_codex"
-    path: "secrets/example-dental/openai_auth.json"
-```
-
-For multiple businesses using different ChatGPT accounts, run setup once per
-business and sign into the correct account each time:
-
-```yaml
-# config/businesses/acme.yaml
-voice:
-  auth:
-    type: "oauth_codex"
-    path: "secrets/acme/openai_auth.json"
-
-# config/businesses/trinicom.yaml
-voice:
-  auth:
-    type: "oauth_codex"
-    path: "secrets/trinicom/openai_auth.json"
-```
-
-For non-interactive smoke tests only, `--reuse-existing-codex-auth` skips the
-login step when `--codex-auth-source` already contains a usable token. Do not
-use that flag for per-business onboarding unless you intentionally want to copy
-the currently logged-in Codex account.
-
-See [ChatGPT OAuth Setup](chatgpt-oauth-setup.md) for the complete walkthrough,
-including subscription use, multi-business token files, refresh locking, and
-troubleshooting.
+Not ported. For compatibility, the loader still accepts `voice.auth.type: oauth_codex` and records a warning, which `aireceptionist config check` displays. The worker does not use Codex credentials: it falls back to the global `OPENAI_API_KEY`. Change such files to [API key auth](#api-key-auth). See [PARITY.md](../PARITY.md).
 
 ##### Static OAuth bearer auth
 
@@ -419,6 +350,8 @@ Exactly one of `token` or `token_env` is required.
 
 #### `voice.idle` (issue #11 safety nets)
 
+Go derives "away" locally from caller speech and keypad input; upstream used LiveKit's `user_state`. The default timings are the same (15 s + 30 s). See [DECISIONS.md](../DECISIONS.md), #8.
+
 `voice.idle` configures independent safety nets so the agent doesn't
 hold a SIP and Realtime session open indefinitely. Defaults are conservative
 - silence hangup is on (45s total silence), the wall-clock silence fallback
@@ -429,10 +362,10 @@ and unproductive defaults.
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `silence_hangup_enabled` | bool | `true` | Master switch for the silence-timeout path. |
-| `away_seconds` | float | `15.0` | Seconds of silence before LiveKit's `user_state` flips to `away`. |
-| `silence_grace_seconds` | float | `30.0` | Additional seconds the agent waits after `away` before hanging up. |
+| `away_seconds` | float | `15.0` | Seconds without caller speech (`speech_started` or a final caller transcript) or keypad input before the worker considers the caller away. |
+| `silence_grace_seconds` | float | `30.0` | Additional seconds the agent waits after `away` before hanging up. Caller activity cancels the timer. In Go, setting this to `0` uses the default of `30`. |
 | `max_call_duration_seconds` | int or null | `null` | Optional ceiling on total call duration in seconds. `null` disables. Must be greater than 0 when set. |
-| `absolute_silence_seconds` | int or null | `null` | Optional wall-clock fallback for SIP trunks where comfort noise prevents `user_state` from becoming `away`. Measures time since the last non-empty final user transcript. Suggested production value: `120`. Must be greater than 0 when set. |
+| `absolute_silence_seconds` | int or null | `null` | Optional wall-clock fallback for SIP trunks where silence detection does not otherwise trigger. Measures time since the last non-empty final user transcript. Suggested production value: `120`. Must be greater than 0 when set. |
 | `unproductive_hangup_enabled` | bool | `true` | Master switch for the unproductive-turn ceiling. |
 | `unproductive_turn_threshold` | int | `5` | Consecutive unproductive replies before the agent ends. |
 | `unproductive_phrases` | list[str] | tuned defaults | Substrings (case-insensitive) that mark a reply as a deflection. |
@@ -457,7 +390,7 @@ voice:
 ```
 
 ```yaml
-# Add a wall-clock fallback for muted SIP calls. The normal user_state path
+# Add a wall-clock fallback for muted SIP calls. The normal away timer
 # still runs; this catches trunks that send comfort noise instead of silence.
 voice:
   voice_id: "marin"
@@ -491,7 +424,7 @@ acceptable and which language the agent should default to.
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
 | `languages.primary` | string | No | `"en"` | ISO-639 code of the agent's default language. |
-| `languages.allowed` | list[string] | No | `["en"]` | ISO-639 codes the agent may switch to if the caller speaks one of them. The detected language is appended to call metadata as `languages_detected`. |
+| `languages.allowed` | list[string] | No | `["en"]` | ISO-639 codes the agent may switch to if the caller speaks one of them. Upstream appended detected languages to call metadata as `languages_detected`; in Go this metadata field remains empty. |
 
 If a caller speaks a language not in `allowed`, the agent stays in `primary`
 and does not announce the limitation; it just answers normally in the
@@ -862,7 +795,7 @@ Controls the AI-generated call summary that appears in the call-end email. The b
 | `timeout_seconds` | float | `20.0` | Wall-clock cap on the summary API call — the await is cancelled and the email sends without a Summary section if this deadline is exceeded. Must be greater than 0. |
 | `max_transcript_chars` | int | `24000` | Maximum characters of transcript text passed to the model. Longer transcripts are truncated to this limit before summarization. Must be greater than 0. |
 
-**Degradation behavior:** when `enabled` is `true` but the API key env var is missing, or the API call fails (timeout, model error), the call-end email is sent without a Summary section and a warning is logged. The email is never suppressed due to a summary failure.
+**Degradation behavior:** when `enabled` is `true` but the API key env var is missing, or the API call fails (timeout, model error), the call-end email is sent without a Summary section. The Go summarizer does not log a warning for this. The email is never suppressed due to a summary failure.
 
 ```yaml
 email:
@@ -882,7 +815,7 @@ email:
 
 ### model_check
 
-Optional. Settings for the daily `python -m receptionist.model_check` run. The
+Optional. Settings for the daily `aireceptionist model-check` run. The
 check needs a timer; see [Daily model check](deployment-guide.md#daily-model-check).
 
 | Field | Type | Default | Description |
@@ -960,7 +893,7 @@ transcripts:
 
 Optional. Background sweeper deletes recordings, transcripts, and messages
 older than the configured number of days. Run the sweeper via
-`python -m receptionist.retention sweep [--dry-run] [--business <slug>]`.
+`aireceptionist retention sweep [--dry-run] [--business <slug>]`.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -1024,15 +957,15 @@ the [Intake Setup](intakes-setup.md) guide.
 |-------|------|----------|---------|-------------|
 | `enabled` | bool | No | `false` | Master switch. When `false`, the intake tools are unavailable and the INTAKES prompt section is omitted. |
 | `preamble_en` | string | No | `""` | English-language disclosure Riley speaks before starting questions (e.g. "this takes 15-20 minutes, do you have time now?"). |
-| `preamble_es` | string | No | `None` | Spanish preamble. If omitted, Riley translates `preamble_en` at call time. |
+| `preamble_es` | string | No | `null` | Spanish preamble. If omitted, Riley translates `preamble_en` at call time. |
 | `submission.file_path` | string | Yes | — | Directory where partial and final intake JSONs are written. |
 | `case_types[*].key` | string | Yes | — | Canonical identifier passed to `record_intake_answer(case_type=...)`. Stable across question rewording. |
 | `case_types[*].display_name` | string | Yes | — | Human-readable label used in the intake email subject. |
-| `case_types[*].display_name_es` | string | No | `None` | Spanish display name. |
-| `case_types[*].google_form_id` | string | No | `None` | Optional, used by the sync CLI only. |
+| `case_types[*].display_name_es` | string | No | `null` | Spanish display name. |
+| `case_types[*].google_form_id` | string | No | `null` | Accepted for compatibility; Go does not use this field and has no sync CLI. |
 | `case_types[*].questions[*].key` | string | Yes | — | Canonical field name (e.g. `employer`, `accident_date`). Unique within a case type. |
 | `case_types[*].questions[*].prompt_en` | string | Yes | — | The English question Riley reads verbatim. |
-| `case_types[*].questions[*].prompt_es` | string | No | `None` | Spanish translation. |
+| `case_types[*].questions[*].prompt_es` | string | No | `null` | Spanish translation. |
 | `case_types[*].questions[*].required` | bool | No | `true` | If `false`, Riley may skip the question if the caller declines. |
 | `case_types[*].questions[*].validation` | `text`/`phone`/`email`/`date`/`yes_no` | No | `"text"` | Advisory shape hint. Influences prompt phrasing. |
 | `case_types[*].questions[*].critical` | bool | No | `false` | If `true`, Riley verifies the answer and waits for explicit confirmation. Phone numbers, SSNs, and email addresses are read back digit-by-digit or character-by-character; names/dates are repeated naturally. |
@@ -1087,7 +1020,7 @@ read-back, and the email is sent only on a second call with
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
 | `enabled` | bool | No | `false` | Master switch. When false or omitted, `send_info_packet` refuses to send and tells Riley the office will follow up. |
-| `default_packet` | string | No | `None` | Optional packet key Riley should prefer when the caller asks for a general packet. Must match a configured packet key. |
+| `default_packet` | string | No | `null` | Optional packet key Riley should prefer when the caller asks for a general packet. Must match a configured packet key. |
 | `packets[*].key` | string | Yes | - | Safe packet identifier passed to `send_info_packet(packet_key=...)`. Must match `^[a-zA-Z0-9_-]+$`. |
 | `packets[*].display_name` | string | Yes | - | Human-readable packet label used in prompts and call-end summaries. |
 | `packets[*].email_subject` | string | Yes | - | Subject line for the caller-facing packet email. Newlines are normalized before sending. |
@@ -1133,13 +1066,13 @@ the call-end summary email's "Keypad actions" section.
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
 | `enabled` | bool | No | `false` | Master switch. When false or omitted, keypad presses are ignored. |
-| `menu_announcement_en` | string | No | `None` | English menu Riley speaks once after the greeting. When omitted, DTMF still works but no menu is announced. Required if any digit uses `action: repeat_menu`. |
-| `menu_announcement_es` | string | No | `None` | Spanish menu text (reserved for localized announcements). |
+| `menu_announcement_en` | string | No | `null` | English menu Riley speaks once after the greeting. When omitted, DTMF still works but no menu is announced. Required if any digit uses `action: repeat_menu`. |
+| `menu_announcement_es` | string | No | `null` | Spanish menu text (reserved for localized announcements). |
 | `digits` | map | No | `{}` | Map of keypad key → action. Keys must be one of `0`–`9`, `*`, `#` (quote them in YAML). |
 | `digits[*].action` | enum | Yes | - | One of `transfer`, `take_message`, `end_call`, `repeat_menu`. |
-| `digits[*].routing` | string | Conditional | `None` | Required when `action: transfer`. Must match a `routing[*].name` entry. |
+| `digits[*].routing` | string | Conditional | `null` | Required when `action: transfer`. Must match a `routing[*].name` entry. |
 | `digits[*].acknowledgment_en` | string | Yes | - | Short line Riley speaks (verbatim) when the digit is pressed. |
-| `digits[*].acknowledgment_es` | string | No | `None` | Spanish acknowledgment (reserved). |
+| `digits[*].acknowledgment_es` | string | No | `null` | Spanish acknowledgment (reserved). |
 
 **Example:**
 
@@ -1167,32 +1100,32 @@ dtmf:
 
 ## Validation Rules
 
-The following validation rules are enforced by the Pydantic models in `config.py`:
+The following validation rules are enforced by `internal/config`. Run `aireceptionist config check` to see errors and warnings:
 
 | Rule | Field(s) | Error |
 |------|----------|-------|
-| Required fields present | All required fields | `field required` |
-| String type | name, type, timezone, etc. | `value is not a valid string` |
+| Required fields present | business.name, business.type, business.timezone, greeting, personality, after_hours_message, messages.channels | Required field error |
+| Type mismatch | All typed fields | `config decode error` |
 | HH:MM format | hours.*.open, hours.*.close | Custom validation error |
 | Valid day values | hours.* | Must be DayHours object or "closed" |
-| All 7 days present | hours | All days monday-sunday required |
+| All 7 days present | hours | Not enforced by Go; define all seven days explicitly |
 | Channel type valid | messages.channels[*].type | Must be one of `"file"`, `"email"`, `"webhook"` |
-| Email channel requires top-level email config | email | `EmailChannel configured but no EmailConfig provided` |
+| Email channel requires top-level email config | email | `email channel or on_call_end/on_booking trigger is configured but no top-level email section is present` |
 | SMTP/Resend config matches sender.type | email.sender | `email.sender.smtp required when type is 'smtp'` etc. |
 | Webhook URL scheme | messages.channels[type=webhook].url | Must be `http://` or `https://`; other schemes rejected |
-| Webhook host safety | messages.channels[type=webhook].url | localhost, loopback, private, and link-local hosts rejected |
-| Unknown config keys | All config sections | Extra fields are rejected so typos fail loudly |
+| Webhook host safety | messages.channels[type=webhook].url | URL must have a host; loopback, private and link-local IP addresses produce a warning (upstream rejected these hosts) |
+| Unknown config keys | All config sections | Ignored by the Go loader; upstream rejected them. Check spelling against this reference |
 | Calendar booking window | calendar.booking_window_days | Must be 1-90 days |
-| Recording S3 requires bucket+region | recording.storage.s3 | Required when `storage.type=s3` |
+| Recording S3 requires bucket | recording.storage.s3 | Bucket required when `storage.type=s3`; set a region as well |
 | Consent preamble text required when enabled | recording.consent_preamble | Cross-field validation error |
 | Transfer URI template contains `{number}` | sip.transfer_uri_template | Must contain literal `{number}` placeholder |
-| Non-empty strings | routing.*.name, routing.*.number, etc. | Must not be empty |
-| Config slug format | Runtime slug | Must match `^[a-zA-Z0-9_-]+$` |
+| Non-empty strings | routing[*].name, routing[*].number | Rejected when either is empty |
+| Config slug | Runtime slug | Only the base name is used; use letters, digits, hyphens and underscores |
 | `${VAR}` env-var interpolation | Any string value | Variable must exist in the process env at load time; placeholders must use uppercase/underscore env-var names |
 | Intake case type uniqueness | intakes.case_types[*].key | Must be unique across case types |
 | Intake question uniqueness | intakes.case_types[*].questions[*].key | Must be unique within each case type |
-| Intake requires at least one case type | intakes.case_types | List cannot be empty when intakes block present |
-| Intake requires at least one question | intakes.case_types[*].questions | Each case type must define at least one question |
+| Intake case types | intakes.case_types | Define at least one case type when intakes are enabled; Go requires a key and display name for each |
+| Intake questions | intakes.case_types[*].questions | Each question needs a key and prompt text |
 | Agent mode | agent.mode | Must be `"receptionist"` or `"intake_only"` |
 | Info packet keys | info_packets.packets[*].key | Must match `^[a-zA-Z0-9_-]+$` and be unique |
 | Info packet links | info_packets.packets[*].links[*].url | Must be `http://` or `https://` |
@@ -1206,28 +1139,39 @@ The following validation rules are enforced by the Pydantic models in `config.py
 
 ## Loading Behavior
 
-### At Agent Startup
+### For Each Call
 
-1. The agent reads job metadata for a `"config"` key.
-2. If found, the slug is validated and used to locate `config/businesses/<slug>.yaml`.
-3. If not found, the agent falls back to the first YAML file (alphabetically) in `config/businesses/`.
-4. The YAML file is read with UTF-8 encoding and parsed with `yaml.safe_load()`.
-5. The parsed data is validated through the `BusinessConfig` Pydantic model.
-6. Any validation error halts the agent with a descriptive error message.
+1. `selectConfig` in `cmd/aireceptionist` reads job metadata for a `"config"` key.
+2. If it is absent or empty, the agent uses `RECEPTIONIST_CONFIG` (from the environment, `.env`, or `receptionist_config` in the app config file).
+3. If neither is set, the agent uses the first `.yaml` file (alphabetically) in the business config directory.
+4. A selected name is reduced to its base name, given a `.yaml` suffix if needed, and located inside the business config directory.
+5. `config.Load` reads the file, expands `${VAR}` references, decodes the YAML into `config.BusinessConfig`, applies defaults and validates it.
+6. Any load error fails that call and is logged as `config load failed`; the worker process keeps running.
 
-### The `from_yaml_string` Classmethod
+### Parsing a YAML String
 
-`BusinessConfig.from_yaml_string(yaml_string)` provides a convenient way to load configuration from a YAML string (useful for testing or dynamic config sources):
+Use `config.Parse` to load configuration from YAML bytes (useful for testing or dynamic config sources), or `config.Load` to read a file. `internal/config` can only be imported from within this repository.
 
-```python
-config = BusinessConfig.from_yaml_string("""
-business:
-  name: "Test Business"
-  type: "test"
-  timezone: "UTC"
-# ... rest of config
-""")
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/config"
+)
+
+func main() {
+	cfg, err := config.Load("configs/businesses/example-dental.yaml")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(cfg.Business.Name, cfg.Business.Timezone)
+}
 ```
+
+Save this as `cmd/printconfig/main.go` and run `go run ./cmd/printconfig` from the repository root.
 
 ---
 
@@ -1279,8 +1223,12 @@ business:
   passwords, API keys, and OAuth tokens that the YAML references via
   `${VAR}` interpolation. `.env.example` is safe to commit; it lists the
   variable *names* but never values.
-- Per-business OAuth token files live under `secrets/<slug>/openai_auth.json`.
-  `secrets/*` is gitignored except `secrets/.gitkeep`.
-- Tenant-specific YAML files live at `config/businesses/<slug>.yaml` and are
-  gitignored by pattern, with the exception `config/businesses/example-*.yaml`
-  which is the only YAML committed to the repo.
+- Per-business Google Calendar OAuth token files live under `/secrets/`, which is gitignored, for example `secrets/<slug>/google-calendar-oauth.json`.
+- Tenant-specific YAML files live at `configs/businesses/<slug>.yaml`. The Go
+  repository tracks only the `example-*.yaml` examples, but unlike upstream it
+  does not automatically ignore other business YAML files. Ignore them yourself
+  before committing.
+
+---
+
+_Adapted from [kirklandsig/AIReceptionist](https://github.com/kirklandsig/AIReceptionist) (AGPL-3.0) at `af66c9f`; modified for the Go port._

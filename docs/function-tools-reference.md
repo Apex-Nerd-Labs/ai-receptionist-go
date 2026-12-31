@@ -27,7 +27,7 @@ This document provides a detailed reference for each function tool exposed by th
 
 ## Overview
 
-The Receptionist agent exposes the following function tools to the OpenAI Realtime model. Calendar tools are always registered but only respond meaningfully when `calendar.enabled: true`; intake tools are always registered but only respond meaningfully when `intakes.enabled: true`:
+The Receptionist agent exposes the following function tools to the OpenAI Realtime model. Calendar tools are exposed only when `calendar.enabled: true`; intake tools only when `intakes.enabled: true`; `await_keypad_entry` only when an intake question uses `input: dtmf`; `send_info_packet` only when `info_packets.enabled: true`; and `transfer_call` is omitted in `intake_only` mode. Run `aireceptionist tools` to list the tools available for each business.
 
 | Tool | Purpose | Triggers |
 |------|---------|----------|
@@ -43,7 +43,7 @@ The Receptionist agent exposes the following function tools to the OpenAI Realti
 | `send_info_packet` | Email a configured information packet to the caller (two-step: first call returns the address for read-back, second call with `destination_confirmed=true` sends) | Caller consented and confirmed an email address |
 | `end_call` | Say goodbye and hang up | Caller has clearly finished the conversation |
 
-These tools are defined as methods on the `Receptionist` class in `agent.py`, decorated with `@function_tool()`. The LiveKit Agents SDK and OpenAI Realtime API handle the serialization, invocation, and result passing automatically.
+These tools are defined by `ToolDefs` and handled by `Call.execTool` in `internal/session/tools.go`. The worker sends the definitions to the OpenAI Realtime API through `internal/realtime` and returns each tool result to the model.
 
 ---
 
@@ -51,7 +51,7 @@ These tools are defined as methods on the `Receptionist` class in `agent.py`, de
 
 ### Architecture
 
-```
+```text
 Caller speaks → OpenAI Realtime API (understands intent)
                        │
                        ▼
@@ -75,25 +75,24 @@ Caller speaks → OpenAI Realtime API (understands intent)
 1. The caller says something that requires an action (e.g., "Can I leave a message?").
 2. The OpenAI Realtime model determines that a tool call is appropriate.
 3. The model generates a tool call with the tool name and arguments.
-4. The LiveKit Agents SDK routes the call to the corresponding method on the `Receptionist` class.
-5. The method executes and returns a string result.
+4. `Call.Run` receives the event and `Call.runTool` records it and calls `Call.execTool`.
+5. `Call.execTool` executes the matching case and returns a string result.
 6. The result is sent back to the model.
 7. The model incorporates the result into its next spoken response.
 
 ### Tool Definitions
 
-Tools are defined as async methods with the `@function_tool()` decorator. The method signature defines the parameters, and the docstring defines the tool description sent to the model:
+Tools are defined as `realtime.Tool` values in `ToolDefs`. `Parameters` is a JSON Schema object, and `Description` tells the model when to call the tool:
 
-```python
-@function_tool()
-async def my_tool(self, param: str) -> str:
-    """Description used by the model to decide when to call this tool.
-
-    Args:
-        param: Description of the parameter.
-    """
-    return "result string"
+```go
+realtime.Tool{
+	Name:        "my_tool",
+	Description: "Description used by the model to decide when to call this tool.",
+	Parameters:  obj(map[string]any{"param": str("Description of the parameter.")}, "param"),
+}
 ```
+
+The `obj` and `str` helpers are in `internal/session/tools.go`. In the signatures below, parameters with an `=` value are optional and the value shown is the default used when the model omits them.
 
 ---
 
@@ -105,10 +104,10 @@ Searches the business's configured FAQ entries for an answer to the caller's que
 
 ### Signature
 
-```python
-@function_tool()
-async def lookup_faq(self, question: str) -> str
+```text
+lookup_faq(question)
 ```
+
 
 ### Parameters
 
@@ -119,27 +118,29 @@ async def lookup_faq(self, question: str) -> str
 ### Return Value
 
 - **Match found**: Returns the answer from the matching FAQ entry.
-- **No match**: Returns a neutral message such as "I don't have a specific FAQ entry for that question. Let me see if I can help based on what I know." This message is designed to prompt the LLM to fall back to its system prompt knowledge rather than simply saying "I don't know."
+- **No match**: Returns `No exact FAQ match found. Use your knowledge from the system prompt to answer.` This message prompts the LLM to fall back to its system prompt knowledge.
 
 ### Matching Algorithm
 
-The tool performs **case-insensitive substring matching** against the `question` field of each FAQ entry in the configuration:
+`tools.LookupFAQ` in `internal/tools/basic.go` performs **case-insensitive substring matching** in both directions against the `question` field of each FAQ entry in the configuration:
 
-```python
-# Pseudocode
-query = question.lower()
-for faq in config.faqs:
-    if query in faq.question.lower():
-        return faq.answer
-return "no specific FAQ match" message
+```go
+q := strings.ToLower(question)
+for _, f := range c.FAQs {
+	fq := strings.ToLower(f.Question)
+	if strings.Contains(fq, q) || strings.Contains(q, fq) {
+		return f.Answer, f.Question
+	}
+}
+return NoFAQMatch, ""
 ```
 
 ### Matching Behavior
 
 | Caller Question | FAQ Question | Match? |
 |----------------|-------------|--------|
-| "Do you take insurance?" | "What insurance do you accept?" | Yes ("insurance" substring) |
-| "Where is your office?" | "Where are you located?" | Yes ("where" substring) |
+| "insurance" | "What insurance do you accept?" | Yes (caller question is a substring) |
+| "Can you tell me where you are located?" | "where you are located" | Yes (FAQ question is a substring) |
 | "What are your prices?" | "Do you accept new patients?" | No |
 
 ### Design Notes
@@ -150,7 +151,7 @@ return "no specific FAQ match" message
 
 ### Example Interaction
 
-```
+```text
 Caller: "What kind of insurance do you guys take?"
 
 → Model calls: lookup_faq(question="what insurance do you accept")
@@ -173,10 +174,10 @@ Transfers the active phone call to a specific department or person by initiating
 
 ### Signature
 
-```python
-@function_tool()
-async def transfer_call(self, department: str) -> str
+```text
+transfer_call(department)
 ```
+
 
 ### Parameters
 
@@ -218,11 +219,14 @@ metadata all identify the matched routing entry name.
 
 The actual transfer is performed using the LiveKit API. The agent calls into LiveKit's SIP transfer endpoint, which instructs the SIP gateway to perform a REFER or re-INVITE to the target phone number.
 
-```python
-# Simplified pseudocode
-participant = self._get_caller_identity()
-uri = config.sip.transfer_uri_template.format(number=target.number)
-await livekit_api.sip_transfer(participant, transfer_to=uri)
+```go
+// uri is built from sip.transfer_uri_template
+uri := cfg.Sip.TransferURI(target.Number)
+
+// internal/livekit/room.go sends the transfer request
+_, err := c.TransferSIPParticipant(ctx, &livekit.TransferSIPParticipantRequest{
+	ParticipantIdentity: id, RoomName: t.RoomName, TransferTo: uri,
+})
 ```
 
 ### Transfer URI scheme (`sip.transfer_uri_template`)
@@ -235,7 +239,7 @@ SIP trunks that translate tel-URIs into routable SIP requests.
 If your trunk is **Asterisk classic `sip.conf`** (chan_sip), it strictly
 requires a `sip:` URI and rejects tel-URIs. Set the template to
 `sip:{number}` for local DID transfers, or `sip:{number}@your-pbx.example.com`
-for transfers to a remote PBX. See `documentation/configuration-reference.md`
+for transfers to a remote PBX. See [Configuration Reference](configuration-reference.md#sip)
 for the full schema.
 
 ### Error Handling
@@ -247,11 +251,11 @@ for the full schema.
 
 ### Caller Identity
 
-The `_get_caller_identity()` helper method finds the SIP participant in the LiveKit room by `ParticipantKind.PARTICIPANT_KIND_SIP`. In a typical SIP call, that remote participant is the caller. CallerID display is resolved separately from SIP participant metadata, including `sip.phoneNumber` and BYOC/Asterisk-style `sip_<digits>` identities.
+`RoomTransport.noteCaller` in `internal/livekit/room.go` records the first remote participant it sees in the LiveKit room as the caller. In a typical SIP call, that remote participant is the caller. `livekit.PhoneFromParticipant` resolves CallerID from `sip.phoneNumber`, then `sip.fromUser` and `sip.from`, then BYOC/Asterisk-style `sip_<digits>` identities.
 
 ### Example Interaction
 
-```
+```text
 Caller: "Can you transfer me to billing?"
 
 → Model calls: transfer_call(department="billing")
@@ -264,7 +268,7 @@ Caller: "Can you transfer me to billing?"
 
 ### Example: Department Not Found
 
-```
+```text
 Caller: "Can I speak to the IT department?"
 
 → Model calls: transfer_call(department="IT")
@@ -280,8 +284,8 @@ Would any of those help?"
 ### Notes
 
 `transfer_call` delegates SIP transfer logic to an internal
-`_execute_transfer` helper. The DTMF auto-attendant handler (issue #16) also
-uses that helper, so the intake-only refusal and SIP API failure paths behave
+`Call.transfer` method in `internal/session`. The DTMF auto-attendant handler (issue #16) also
+uses that method, so the intake-only refusal and SIP API failure paths behave
 identically whether the transfer was triggered by the LLM tool or by a keypad
 press. Public tool behavior is unchanged.
 
@@ -295,10 +299,10 @@ Records a message from the caller, including their name, callback number, and th
 
 ### Signature
 
-```python
-@function_tool()
-async def take_message(self, caller_name: str, message: str, callback_number: str) -> str
+```text
+take_message(caller_name, message, callback_number)
 ```
+
 
 ### Parameters
 
@@ -314,7 +318,7 @@ Returns a confirmation message (e.g., "Your message has been recorded. Someone w
 
 ### Message Storage Process
 
-1. A `Message` dataclass is created with:
+1. A `messaging.Message` struct (`internal/messaging`) is created with:
    - `caller_name`: From the tool parameter.
    - `callback_number`: From the tool parameter.
    - `message`: From the tool parameter.
@@ -342,17 +346,13 @@ Returns a confirmation message (e.g., "Your message has been recorded. Someone w
 }
 ```
 
-### Async I/O
+### File I/O
 
-The file channel performs disk writes through `asyncio.to_thread()` so file I/O does not block the event loop. This is critical because:
-
-- The event loop handles real-time audio processing.
-- Blocking the loop would cause audio glitches or dropped frames.
-- `to_thread()` delegates the file write to a thread pool worker.
+The file channel writes messages synchronously and atomically through `messaging.FileChannel.Deliver`: it writes a temporary file and renames it into place. The caller is told the message was saved only after the file write succeeds. Webhook delivery runs in the background. Each call runs as a separate worker job, so a write for one call does not block other calls.
 
 ### Example Interaction
 
-```
+```text
 Caller: "Can I leave a message? This is John Smith, my number is
 555-123-4567, and I need to cancel my appointment tomorrow."
 
@@ -385,10 +385,10 @@ Returns the current open/closed status of the business and the full weekly sched
 
 ### Signature
 
-```python
-@function_tool()
-async def get_business_hours(self) -> str
+```text
+get_business_hours()
 ```
+
 
 ### Parameters
 
@@ -404,34 +404,23 @@ Returns a formatted string containing:
 
 ### Timezone Handling
 
-The tool uses Python's `zoneinfo` module (standard library in Python 3.9+) to determine the current time in the business's configured timezone:
+`cfg.Business.Location()` uses Go's standard `time` package to determine the current time in the business's configured timezone. Timezone data is embedded through `time/tzdata`. In this example, `cfg` is a loaded `*config.BusinessConfig`:
 
-```python
-from zoneinfo import ZoneInfo
-from datetime import datetime
-
-tz = ZoneInfo(config.business.timezone)  # e.g., "America/New_York"
-now = datetime.now(tz)
-current_day = now.strftime("%A").lower()  # e.g., "monday"
-current_time = now.strftime("%H:%M")      # e.g., "14:30"
+```go
+now := time.Now().In(cfg.Business.Location()) // e.g., America/New_York
+currentDay := now.Weekday()                    // e.g., time.Monday
+currentTime := now.Format("15:04")             // e.g., "14:30"
 ```
 
 ### Open/Closed Determination
 
-The tool uses **lexicographic string comparison** on HH:MM formatted times:
+`tools.IsOpen` in `internal/tools/basic.go` uses **lexicographic string comparison** on HH:MM formatted times:
 
-```python
-day_hours = getattr(config.hours, current_day)
-
-if day_hours is None:
-    # Business is closed today
-    status = "closed"
-elif day_hours.open <= current_time <= day_hours.close:
-    # Business is currently open
-    status = "open"
-else:
-    # Outside of today's hours
-    status = "closed"
+```go
+dayHours := cfg.Hours.For(currentDay)
+open := dayHours != nil &&
+	dayHours.Open <= currentTime && currentTime <= dayHours.Close
+// A nil dayHours means the business is closed today.
 ```
 
 **Why lexicographic comparison works**: In HH:MM 24-hour format, string comparison produces the correct temporal ordering. `"08:00" < "14:30" < "17:00"` is both alphabetically and temporally true.
@@ -439,7 +428,7 @@ else:
 ### Example Returns
 
 **When open**:
-```
+```text
 Acme Dental is currently OPEN.
 Today's hours: 8:00 AM to 5:00 PM (Eastern Time)
 
@@ -454,7 +443,7 @@ Weekly schedule:
 ```
 
 **When closed (after hours)**:
-```
+```text
 Acme Dental is currently CLOSED.
 We reopen Monday at 8:00 AM (Eastern Time)
 
@@ -466,7 +455,7 @@ Weekly schedule:
 
 ### Example Interaction
 
-```
+```text
 Caller: "What time do you close today?"
 
 → Model calls: get_business_hours()
@@ -493,10 +482,10 @@ Ends the call after a brief goodbye when the caller has clearly finished the con
 
 ### Signature
 
-```python
-@function_tool()
-async def end_call(self, ctx: RunContext, reason: str = "caller_goodbye") -> str
+```text
+end_call(reason = "caller_goodbye")
 ```
+
 
 ### Parameters
 
@@ -506,7 +495,7 @@ async def end_call(self, ctx: RunContext, reason: str = "caller_goodbye") -> str
 
 ### Return Value
 
-A short string the LLM uses as the tool response (e.g. `"Agent ending the call (reason=caller_goodbye)."`). The actual goodbye sentence is generated and spoken via a parallel `generate_reply` call, so the caller hears a natural goodbye even though the tool itself returns immediately.
+A short string the LLM uses as the tool response (e.g. `"Agent ending the call (reason=caller_goodbye)."`). The tool itself returns immediately. When the model calls `end_call`, Go waits for any queued audio to finish playing rather than generating a separate goodbye.
 
 ### When to Call (Prompt Guidance)
 
@@ -517,13 +506,13 @@ The system prompt instructs the LLM:
 
 ### Hangup Sequence
 
-1. The tool records the `agent_ended` outcome and `agent_end_reason` on the call lifecycle **first** so even if the hangup races the LiveKit close event, the call summary already shows agent-ended with the reason.
-2. The tool schedules a background task that calls `ctx.session.generate_reply(...)` with goodbye instructions and stores the resulting `SpeechHandle`.
-3. That background task finalizes `lifecycle.on_call_ended()` immediately, before waiting for goodbye playout. This keeps transcript writing, deferred message emails, and call-end emails ahead of LiveKit job teardown even if the caller hangs up during the goodbye.
-4. The task then awaits `handle.wait_for_playout()` (with a 10-second hard timeout so a stuck TTS never wedges the call open), then calls the module-level `_terminate_room` helper.
-5. The tool returns a short string immediately so the LLM doesn't block its own turn.
+1. `Call.endByAgent` records the `agent_ended` outcome and `agent_end_reason` on the call metadata **first** so even if the hangup races the LiveKit close event, the call summary already shows agent-ended with the reason. Repeated end requests are ignored.
+2. The tool returns a short string immediately, and a background goroutine continues the hangup.
+3. For the `end_call` tool, the goroutine waits for queued audio to finish playing and then waits another 500 ms. For timeouts initiated by the agent itself, it speaks a goodbye and waits 3 seconds.
+4. The goroutine calls `Call.finalize()`, which stops recording, writes transcripts and sends deferred emails. This differs from upstream, which finalized before waiting for goodbye playout.
+5. It calls `RoomTransport.Hangup`.
 
-`_terminate_room` prefers SIP BYE via `RoomService.remove_participant`, which drops just the caller and leaves the agent's close handler to fire normally. If `remove_participant` fails (token missing `room_admin`, participant already gone), it falls back to `RoomService.delete_room`, which closes the entire room and triggers the participant-disconnect close path. If even `delete_room` fails, the error is logged and the close handler eventually fires from natural disconnect.
+`RoomTransport.Hangup` prefers SIP BYE via LiveKit's `RemoveParticipant`, which drops just the caller. If `RemoveParticipant` fails (token missing `room_admin`, participant already gone), it falls back to `DeleteRoom`, which closes the entire room. The transport closes when the hangup attempt finishes.
 
 ### Tracking on the Call Summary
 
@@ -533,7 +522,7 @@ When `end_call` succeeds, the call summary records:
 
 ### Example Interaction
 
-```
+```text
 Caller: "Great, thanks for your help. Goodbye!"
 
 → Model calls: end_call(reason="caller_goodbye")
@@ -546,7 +535,7 @@ Caller: "Great, thanks for your help. Goodbye!"
 
 ### Negative Example (LLM Restraint)
 
-```
+```text
 Caller: [pauses for 4 seconds]
 
 # Model should NOT call end_call here. The caller is just thinking.
@@ -554,6 +543,41 @@ Caller: [pauses for 4 seconds]
 # the call when the caller has been quiet long enough that they've
 # clearly walked away, including a wall-clock fallback for SIP comfort noise.
 ```
+
+---
+
+## check_availability
+
+Finds available appointment slots near a caller-requested time. Only offered when `calendar.enabled: true`. Implemented by `Call.checkAvailability` in `internal/session/tools.go`. See [Google Calendar Setup](google-calendar-setup.md).
+
+```text
+check_availability(preferred_date, preferred_time)
+```
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `preferred_date` | string | Yes | Natural-language date. |
+| `preferred_time` | string | Yes | Natural-language time. |
+
+The tool checks `calendar.earliest_booking_hours_ahead` and `calendar.booking_window_days`, queries Google Calendar free/busy information, and returns available slots in the business timezone, each with an `iso=` value. The offered slots from the three most recent checks are remembered for booking.
+
+## book_appointment
+
+Books a slot previously offered by `check_availability`. Only offered when `calendar.enabled: true`. Implemented by `Call.bookAppointment`.
+
+```text
+book_appointment(caller_name, callback_number, proposed_start_iso, notes = "", caller_email = "")
+```
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `caller_name` | string | Yes | Caller name. |
+| `callback_number` | string | Yes | Callback number. |
+| `proposed_start_iso` | string | Yes | Exact `iso=` value returned by `check_availability`. |
+| `notes` | string | No | Additional notes. |
+| `caller_email` | string | No | Caller email for a calendar invite. |
+
+If the time was not offered, the tool asks the model to call `check_availability` first. `booking.Book` rechecks availability; if the slot was taken in the meantime, the model is told to offer new alternatives. On success, the call records the `appointment_booked` outcome.
 
 ---
 
@@ -569,17 +593,16 @@ structured record on the receiving team's side.
 
 ### Signature
 
-```python
-@function_tool()
-async def record_intake_answer(
-    self, ctx: RunContext,
-    case_type: str,
-    question_key: str,
-    spoken_text: str,
-    language: str = "en",
-    english_summary: str = "",
-) -> str
+```text
+record_intake_answer(
+  case_type,
+  question_key,
+  spoken_text,
+  language = "en",
+  english_summary = ""
+)
 ```
+
 
 ### Parameters
 
@@ -631,15 +654,10 @@ and Riley has confirmed the critical fields with the caller.
 
 ### Signature
 
-```python
-@function_tool()
-async def finalize_intake(
-    self, ctx: RunContext,
-    caller_name: str,
-    callback_number: str,
-    english_overview: str = "",
-) -> str
+```text
+finalize_intake(caller_name, callback_number, english_overview = "")
 ```
+
 
 ### Parameters
 
@@ -693,17 +711,17 @@ numeric (phone numbers, Social Security numbers, etc.).
 
 When the model reaches a keypad question in the intake script, it calls this
 tool, which tells the caller to type the digits and press pound. Digits are
-buffered deterministically off LiveKit's `sip_dtmf_received` event (not
+buffered deterministically off LiveKit SIP DTMF data packets (`livekit.SipDTMF`) (not
 dispatched as menu actions). Once the caller finishes, the tool returns the
 exact digit string to the model. The model reads the digits back to the caller
 to confirm, then calls `record_intake_answer` with the confirmed value.
 
 ### Signature
 
-```python
-@function_tool()
-async def await_keypad_entry(self, ctx: RunContext, question_key: str) -> str
+```text
+await_keypad_entry(question_key)
 ```
+
 
 ### Parameters
 
@@ -736,7 +754,7 @@ Three shapes are possible:
 
 ### Auto-enablement
 
-The `sip_dtmf_received` listener wires automatically when **any** intake
+The `Call.onDTMF` handler processes keypad input automatically when **any** intake
 question has `input: dtmf` — even if the business has no `dtmf:` menu block
 configured. The menu handler and the capture buffer share one event handler;
 capture mode takes precedence when the tool has armed the buffer by calling
@@ -751,7 +769,7 @@ menu-dispatch events.
 
 ### Example Interaction
 
-```
+```text
 [Intake reaches the phone-number question, which has input: dtmf]
 
 → Model calls: await_keypad_entry(question_key="callback_phone")
@@ -805,17 +823,16 @@ or model-generated packet copy are sent.
 
 ### Signature
 
-```python
-@function_tool()
-async def send_info_packet(
-    self, ctx: RunContext,
-    packet_key: str,
-    channel: str = "email",
-    destination: str = "",
-    consent_confirmed: bool = False,
-    destination_confirmed: bool = False,
-) -> str
+```text
+send_info_packet(
+  packet_key,
+  channel = "email",
+  destination = "",
+  consent_confirmed = false,
+  destination_confirmed = false
+)
 ```
+
 
 ### Parameters
 
@@ -862,7 +879,7 @@ async def send_info_packet(
 
 The model may call multiple tools in sequence during a single conversation turn:
 
-```
+```text
 Caller: "Are you open, and can I speak to someone about insurance?"
 
 → Model calls: get_business_hours()
@@ -881,7 +898,7 @@ specific coverage questions?"
 
 The model gathers information conversationally before calling a tool:
 
-```
+```text
 Agent: "I'd be happy to take a message. May I have your name?"
 Caller: "It's Sarah Johnson."
 Agent: "And what's the best number to reach you?"
@@ -900,7 +917,7 @@ Caller: "I need to reschedule my cleaning for next week."
 
 The model may decide not to call a tool even when one seems relevant, relying on system prompt knowledge instead:
 
-```
+```text
 Caller: "Do you do teeth whitening?"
 
 # The model may answer from its system prompt knowledge about the
@@ -929,13 +946,13 @@ Caller: "Do you do teeth whitening?"
 | `take_message` | File write fails | Apology + ask to try again |
 | `get_business_hours` | Config error | General hours from system prompt |
 | `await_keypad_entry` | 30-second timeout with no digit input | Voice-fallback instruction; model asks caller to say number aloud |
-| `await_keypad_entry` | SIP participant not present (non-SIP call) | Voice-fallback instruction; DTMF events from non-SIP participants are ignored by design |
+| `await_keypad_entry` | SIP participant not present (non-SIP call) | Voice-fallback instruction; Only LiveKit SIP DTMF data packets are processed; packets from a participant other than the caller are ignored |
 | `send_info_packet` | Missing consent | Ask permission and confirm the email address before sending |
 | `send_info_packet` | Destination not yet confirmed (first call, mismatched address, or stale confirmation) | Read the parsed address back letter by letter, then call again with `destination_confirmed=true` |
 | `send_info_packet` | Unsupported channel or invalid email | Email-only / ask caller to spell the address again |
 | `send_info_packet` | Email transport fails | Generic follow-up message; full error logged internally |
-| `end_call` | `remove_participant` fails | Falls back to `delete_room`; caller is disconnected either way |
-| `end_call` | `delete_room` also fails | Logged; close handler fires on natural disconnect (caller eventually drops) |
+| `end_call` | `RemoveParticipant` fails | Falls back to `DeleteRoom`; caller is disconnected either way |
+| `end_call` | `DeleteRoom` also fails | The transport still closes and ends the call session |
 
 ---
 
@@ -953,3 +970,7 @@ To add a new function tool, follow the pattern established by the existing four.
 | `escalate_to_human` | Connect to a live operator | Planned |
 
 These would require additional integrations (calendar API, queue system, etc.) beyond the current scope.
+
+---
+
+_Adapted from [kirklandsig/AIReceptionist](https://github.com/kirklandsig/AIReceptionist) (AGPL-3.0) at `af66c9f`; modified for the Go port._

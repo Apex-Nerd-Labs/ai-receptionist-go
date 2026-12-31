@@ -29,14 +29,12 @@ This guide covers everything needed to deploy AI Receptionist in production: Liv
 
 Before deploying, ensure you have:
 
-- **Python 3.11+** installed
+- **Go 1.27.3+**, C compiler, pkg-config, libopus, libopusfile and libsoxr development packages. On Debian/Ubuntu:
+  `sudo apt install gcc pkg-config libopus-dev libopusfile-dev libsoxr-dev`.
+  A binary built with `CGO_ENABLED=0` runs offline commands and `demo`, but cannot serve real calls.
 - **OpenAI auth**: a standard OpenAI API key (`sk-...` / `sk-proj-...`) with
   Realtime API access
-  > **Deprecated:** ChatGPT/Codex OAuth (`voice.auth.type: oauth_codex`) is no
-  > longer a working Realtime auth path. As of 2026-06-03 OpenAI sunset the
-  > Realtime *Beta* API and the GA endpoint rejects ChatGPT/Codex OAuth tokens,
-  > so OAuth deployments connect the SIP call but produce dead air. Use an API
-  > key instead. See [ChatGPT OAuth Setup](chatgpt-oauth-setup.md) for context.
+- Note: ChatGPT/Codex sign-in is not ported; see [PARITY.md](../PARITY.md).
 - **LiveKit account** (Cloud) or server infrastructure (self-hosted)
 - **SIP trunk provider account** (Twilio or Telnyx)
 - **Phone number** provisioned through your SIP trunk provider
@@ -66,18 +64,12 @@ Agent dispatch defaults:
 |----------|-------------|---------|
 | `RECEPTIONIST_AGENT_NAME` | LiveKit agent name registered by `@server.rtc_session`; defaults to `receptionist` when unset | `receptionist` |
 
-Required for API-key auth only:
+Required OpenAI key:
 
 | Variable | Description | Example |
 |----------|-------------|---------|
 | `OPENAI_API_KEY` | OpenAI API key with Realtime API access | `sk-proj-xxxxxxxxxxxxx` |
 
-> **Deprecated:** Earlier guidance said `OPENAI_API_KEY` was unnecessary when
-> every business used `voice.auth.type: "oauth_codex"`. That path no longer
-> works — as of 2026-06-03 the GA Realtime API rejects ChatGPT/Codex OAuth
-> tokens, so OAuth-only deployments produce dead air. Set `OPENAI_API_KEY` to a
-> real `sk-` key and use `voice.auth.type: "api_key"`. See
-> [ChatGPT OAuth Setup](chatgpt-oauth-setup.md) for background.
 
 **Security**: Never commit `.env` to version control. The `.env.example` file contains placeholder values and is safe to commit.
 
@@ -99,7 +91,7 @@ LiveKit Cloud is the easiest path to production. It handles server infrastructur
 2. Create a new API key pair.
 3. Copy the **API Key** and **API Secret** into your `.env` file.
 
-```
+```text
 LIVEKIT_URL=wss://your-project.livekit.cloud
 LIVEKIT_API_KEY=APIxxxxxxxxxxxxxxx
 LIVEKIT_API_SECRET=your-secret-here
@@ -116,11 +108,12 @@ LIVEKIT_API_SECRET=your-secret-here
 The agent connects to LiveKit Cloud as a worker. It can run anywhere with outbound internet access — your local machine, a VPS, a container, etc.
 
 ```bash
-# Install dependencies
-pip install -e .
+# Build the agent
+go build -o bin/aireceptionist ./cmd/aireceptionist
+export PATH="$PWD/bin:$PATH"
 
 # Run the agent (production)
-python -m receptionist.agent start
+aireceptionist serve
 ```
 
 The agent will connect to LiveKit Cloud and begin accepting calls.
@@ -197,13 +190,9 @@ LIVEKIT_URL=wss://livekit.yourdomain.com \
 LIVEKIT_API_KEY=your-api-key \
 LIVEKIT_API_SECRET=your-api-secret \
 OPENAI_API_KEY=sk-your-openai-key \
-python -m receptionist.agent start
+aireceptionist serve
 ```
 
-> **Deprecated:** Omitting `OPENAI_API_KEY` for `voice.auth.type: "oauth_codex"`
-> deployments no longer works — the GA Realtime API rejects ChatGPT/Codex OAuth
-> tokens (dead air on every call as of 2026-06-03). Always set `OPENAI_API_KEY`
-> to a real `sk-` key and use `voice.auth.type: "api_key"`.
 
 ---
 
@@ -215,7 +204,7 @@ A SIP trunk connects the PSTN (regular phone network) to your LiveKit server. Yo
 
 ### Telnyx SIP Trunk (Recommended)
 
-See the [Telnyx section below](#telnyx-sip-trunk-1) or follow [Telnyx's LiveKit configuration guide](https://developers.telnyx.com/docs/voice/sip-trunking/livekit-configuration-guide) for the most up-to-date steps.
+See the [Telnyx section below](#telnyx-sip-trunk) or follow [Telnyx's LiveKit configuration guide](https://developers.telnyx.com/docs/voice/sip-trunking/livekit-configuration-guide) for the most up-to-date steps.
 
 ### Twilio SIP Trunk
 
@@ -380,7 +369,7 @@ Key parameters:
 | `roomConfig.agents[].agentName` | Agent worker name to dispatch; default worker value is `receptionist` |
 | `roomConfig.agents[].metadata` | JSON string passed to the agent job (used for config selection) |
 
-The agent metadata field is how you specify which business config the agent should use. The `"config"` key maps to a YAML file in `config/businesses/`. See [Multi-Business Setup](multi-business-setup.md) for details.
+The agent metadata field is how you specify which business config the agent should use. The `"config"` key maps to a YAML file in `configs/businesses/`. See [Multi-Business Setup](multi-business-setup.md) for details.
 
 ---
 
@@ -388,26 +377,26 @@ The agent metadata field is how you specify which business config the agent shou
 
 ### Development Mode
 
-Development mode provides hot-reloading and verbose logging:
+For local testing and development, run the worker in the foreground:
 
 ```bash
-python -m receptionist.agent dev
+aireceptionist serve
 ```
 
-This is suitable for local testing and development. The agent connects to LiveKit and processes calls, but with development-friendly defaults.
+The Go worker has no separate development mode: `dev` and `start` are aliases for `serve`, without hot-reloading. The development worker watchdog from upstream is not ported (see [PARITY.md](../PARITY.md)). To test call flows without LiveKit or API keys, run `aireceptionist demo`.
 
 The worker registers as `receptionist` by default. For local LiveKit Playground sessions that should be accepted without a named dispatch rule, set an empty agent name for that process:
 
 ```bash
-RECEPTIONIST_AGENT_NAME="" python -m receptionist.agent dev
+RECEPTIONIST_AGENT_NAME="" aireceptionist serve
 ```
 
 ### Production Mode
 
-Production mode is optimized for reliability:
+The same command runs the production worker:
 
 ```bash
-python -m receptionist.agent start
+aireceptionist serve
 ```
 
 For production, you should:
@@ -433,32 +422,23 @@ sudo useradd --system --create-home --shell /usr/sbin/nologin ai-receptionist
 
 #### Step 2: Install the application
 
-`git clone` preserves the repo's case, so cloning into `/opt` produces
-`/opt/AIReceptionist`. Either use that path consistently in the service
-file, or symlink to a lowercased alias if you prefer.
-
 ```bash
 cd /opt
-sudo git clone https://github.com/kirklandsig/AIReceptionist.git
-cd AIReceptionist
+sudo git clone https://github.com/Apex-Nerd-Labs/ai-receptionist-go.git
+cd ai-receptionist-go
 ```
 
-Create the Python venv and install the package into it. **This is the step
-that's easy to skip** — `pip install -e .` does NOT create a venv for you,
-and a global install will not be visible to the service user unless you
-configure `PATH` explicitly.
+Build the Go binary. With Go 1.27.3 or later and the audio development packages installed:
 
 ```bash
-sudo python3 -m venv .venv
-sudo .venv/bin/pip install -U pip
-sudo .venv/bin/pip install -e .
+sudo env PATH="$PATH" go build -o /opt/ai-receptionist-go/bin/aireceptionist ./cmd/aireceptionist
 ```
 
 Hand ownership to the service user so the agent can write to
-`messages/`, `transcripts/`, `recordings/`, and `.failures/`:
+`messages/`, `transcripts/`, `recordings/`, `.failures/`, and `runtime/`:
 
 ```bash
-sudo chown -R ai-receptionist:ai-receptionist /opt/AIReceptionist
+sudo chown -R ai-receptionist:ai-receptionist /opt/ai-receptionist-go
 ```
 
 Provision the `.env` file (per [Environment Variables](#environment-variables)).
@@ -471,59 +451,52 @@ sudo chown ai-receptionist:ai-receptionist .env
 sudo chmod 600 .env
 ```
 
-#### Step 3: Create the systemd unit
+Verify the business configurations as the service user:
 
-Create `/etc/systemd/system/ai-receptionist.service`:
-
-```ini
-[Unit]
-Description=AI Receptionist Agent
-After=network.target
-
-[Service]
-Type=simple
-User=ai-receptionist
-Group=ai-receptionist
-WorkingDirectory=/opt/AIReceptionist
-EnvironmentFile=/opt/AIReceptionist/.env
-ExecStart=/opt/AIReceptionist/.venv/bin/python -m receptionist.agent start
-Restart=always
-RestartSec=5
-StandardOutput=journal
-StandardError=journal
-
-[Install]
-WantedBy=multi-user.target
+```bash
+sudo -u ai-receptionist /opt/ai-receptionist-go/bin/aireceptionist config check /opt/ai-receptionist-go/configs/businesses/my-business.yaml
 ```
 
-> **Path consistency** — `WorkingDirectory`, `EnvironmentFile`, and the
-> `ExecStart` venv must all point at the same actual directory you cloned
-> into. Mixing `/opt/AIReceptionist` and `/opt/ai-receptionist` is a
-> common foot-gun; use one and stick with it.
+#### Step 3: Create the systemd unit
+
+Preview the generated unit, then install it:
+
+```bash
+cd /opt/ai-receptionist-go
+sudo ./bin/aireceptionist service install --system --user ai-receptionist --dry-run
+sudo ./bin/aireceptionist service install --system --user ai-receptionist
+```
+
+This writes `/etc/systemd/system/aireceptionist.service`. The unit runs `serve` in the foreground with absolute paths to the binary and working directory, reads the working directory's `.env`, restarts on failure, and writes logs to `runtime/aireceptionist.log`. It contains no credentials. If you move the binary, run the install command again.
+
+For a per-user service, omit `--system` and `--user` and run as that user. This writes `~/.config/systemd/user/aireceptionist.service`. On macOS, `service install` writes a LaunchAgent to `~/Library/LaunchAgents/com.apexnerdlabs.aireceptionist.plist`.
 
 #### Step 4: Enable and start
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable --now ai-receptionist
+sudo systemctl enable --now aireceptionist
 ```
+
+Alternatively, add `--now` to `service install` to install, load and start the service in one step.
 
 View logs:
 ```bash
-sudo journalctl -u ai-receptionist -f
+sudo tail -f /opt/ai-receptionist-go/runtime/aireceptionist.log
+sudo systemctl status aireceptionist
 ```
 
-#### Step 5 (optional): Lowercased path alias
+Remove the service with `sudo /opt/ai-receptionist-go/bin/aireceptionist service uninstall --system`.
 
-If your team prefers `/opt/ai-receptionist`, symlink rather than re-cloning:
+#### Background mode without a service manager
 
 ```bash
-sudo ln -s /opt/AIReceptionist /opt/ai-receptionist
+./bin/aireceptionist serve --detach    # or -d
+./bin/aireceptionist status
+./bin/aireceptionist stop
 ```
 
-Then either path works in the unit file. Pick one in the unit and stick
-with it — both is what causes the `ModuleNotFoundError` / "agent never
-picks up calls" symptom reported in issue #14.
+Use only one of `serve --detach` and `service install` at a time. The upstream Windows restart and status scripts are not ported; see [PARITY.md](../PARITY.md).
 
 ### Daily model check
 
@@ -531,12 +504,12 @@ OpenAI retires models on published dates, and a retired voice model means calls
 connect to silence. Run the check once a day so that never comes as a surprise:
 
 ```bash
-python -m receptionist.model_check --business my-business
+aireceptionist model-check --business my-business
 ```
 
 `my-business` is the YAML filename without `.yaml`. Without `--business` (or
 `RECEPTIONIST_CONFIG` in the environment) it checks every file in
-`config/businesses/`, including the bundled examples, which fail to load unless
+`configs/businesses/`, including the bundled examples, which fail to load unless
 their environment variables are set.
 
 Set [`model_check.alert_to`](configuration-reference.md#model_check) to receive
@@ -562,9 +535,10 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-User=receptionist
-WorkingDirectory=/home/receptionist/AIReceptionist
-ExecStart=/home/receptionist/AIReceptionist/venv/bin/python -m receptionist.model_check --business my-business
+User=ai-receptionist
+WorkingDirectory=/opt/ai-receptionist-go
+EnvironmentFile=/opt/ai-receptionist-go/.env
+ExecStart=/opt/ai-receptionist-go/bin/aireceptionist model-check --business my-business
 TimeoutStartSec=5min
 ```
 
@@ -593,20 +567,25 @@ sudo systemctl enable --now receptionist-model-check.timer
 Create a `Dockerfile`:
 
 ```dockerfile
-FROM python:3.11-slim
+FROM golang:1.27.3-bookworm
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends gcc pkg-config libopus-dev libopusfile-dev libsoxr-dev ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
-COPY pyproject.toml .
-COPY receptionist/ receptionist/
-COPY config/ config/
+COPY go.mod go.sum ./
+RUN go mod download
 
-RUN pip install --no-cache-dir -e .
+COPY cmd/ cmd/
+COPY internal/ internal/
+COPY configs/ configs/
 
-# Create messages directory
-RUN mkdir -p messages
+RUN CGO_ENABLED=1 go build -o /app/bin/aireceptionist ./cmd/aireceptionist \
+    && mkdir -p messages transcripts recordings .failures runtime
 
-CMD ["python", "-m", "receptionist.agent", "start"]
+CMD ["/app/bin/aireceptionist", "serve"]
 ```
 
 Build and run:
@@ -617,7 +596,11 @@ docker run -d \
   --env-file .env \
   --restart unless-stopped \
   -v $(pwd)/messages:/app/messages \
-  -v $(pwd)/config:/app/config \
+  -v $(pwd)/configs:/app/configs \
+  -v $(pwd)/transcripts:/app/transcripts \
+  -v $(pwd)/recordings:/app/recordings \
+  -v $(pwd)/.failures:/app/.failures \
+  -v $(pwd)/runtime:/app/runtime \
   -v $(pwd)/secrets:/app/secrets \
   ai-receptionist
 ```
@@ -633,7 +616,11 @@ services:
     restart: unless-stopped
     volumes:
       - ./messages:/app/messages
-      - ./config/businesses:/app/config/businesses
+      - ./configs/businesses:/app/configs/businesses
+      - ./transcripts:/app/transcripts
+      - ./recordings:/app/recordings
+      - ./.failures:/app/.failures
+      - ./runtime:/app/runtime
       - ./secrets:/app/secrets
 ```
 
@@ -641,8 +628,8 @@ services:
 
 ```ini
 [program:ai-receptionist]
-command=/opt/ai-receptionist/.venv/bin/python -m receptionist.agent start
-directory=/opt/ai-receptionist
+command=/opt/ai-receptionist-go/bin/aireceptionist serve
+directory=/opt/ai-receptionist-go
 user=ai-receptionist
 autostart=true
 autorestart=true
@@ -651,11 +638,6 @@ stdout_logfile=/var/log/ai-receptionist/output.log
 environment=LIVEKIT_URL="wss://...",LIVEKIT_API_KEY="...",LIVEKIT_API_SECRET="...",OPENAI_API_KEY="..."
 ```
 
-> **Deprecated:** ChatGPT OAuth-only deployments (omitting `OPENAI_API_KEY` and
-> mounting `secrets/<business>/openai_auth.json` token files) no longer work.
-> As of 2026-06-03 the GA Realtime API rejects ChatGPT/Codex OAuth tokens, so
-> these deployments produce dead air. Set `OPENAI_API_KEY` to a real `sk-` key
-> and use `voice.auth.type: "api_key"`.
 
 ---
 
@@ -667,15 +649,18 @@ Monitor agent logs for these key indicators:
 
 | Log Pattern | Meaning |
 |-------------|---------|
-| `Connected to LiveKit` | Agent successfully connected |
-| `Session started` | A new call is being handled |
-| `Session ended` | A call has completed |
-| `Config loaded: <name>` | Business config loaded successfully |
-| `ERROR` / `Exception` | Something went wrong |
+| `starting LiveKit agent worker` | Worker process is starting with the given agent name |
+| `registered worker` | Worker registered with LiveKit successfully |
+| `job assigned` | LiveKit assigned a call to the worker |
+| `handling call` | A new call is being handled with the named business config |
+| `config load failed` | Business config could not be loaded |
+| `call ended with error` / `job failed` | A call failed |
+| `livekit worker disconnected; reconnecting` | Worker lost its connection and is reconnecting |
+| `level=ERROR` | Something went wrong |
 
 ### Heartbeat Monitoring
 
-The LiveKit Agents SDK maintains a heartbeat with the LiveKit server. If the agent process crashes or becomes unresponsive, LiveKit will detect the loss and can dispatch calls to another agent worker (if available).
+The worker in `internal/livekit` maintains a connection with the LiveKit server and reconnects if the control connection drops. A reconnect does not cancel running calls (see [DECISIONS.md](../DECISIONS.md), #12). On SIGTERM or Ctrl+C, the worker drains running calls for up to 30 seconds. For a background server, `aireceptionist status` reports whether it is running and exits 1 if it is not.
 
 ### Recommended Monitoring Stack
 
@@ -692,7 +677,7 @@ For production deployments, consider:
 
 ### Single Agent Instance
 
-A single agent process can handle multiple concurrent calls. The LiveKit Agents SDK manages concurrent sessions within a single worker.
+A single agent process can handle multiple concurrent calls. The worker runs concurrent call jobs within a single process.
 
 ### Multiple Agent Workers
 
@@ -700,10 +685,10 @@ For higher availability or to handle more concurrent calls, run multiple agent i
 
 ```bash
 # Instance 1
-python -m receptionist.agent start
+aireceptionist serve
 
 # Instance 2 (on another machine or in another container)
-python -m receptionist.agent start
+aireceptionist serve
 ```
 
 LiveKit distributes incoming calls across connected workers automatically.
@@ -739,10 +724,6 @@ audio minute. To manage costs:
 - **Keep calls concise**: A well-configured receptionist resolves calls quickly.
 - **API keys**: Track usage and set spending alerts in the OpenAI dashboard.
 
-> **Deprecated:** ChatGPT OAuth deployments previously billed against the
-> signed-in ChatGPT account's subscription entitlements. That path no longer
-> works — as of 2026-06-03 the GA Realtime API rejects ChatGPT/Codex OAuth
-> tokens, and GA Realtime is metered per audio minute. Use an API key.
 
 ### SIP Trunk
 
@@ -755,8 +736,7 @@ LiveKit Cloud offers a free tier. For high-volume deployments, review LiveKit's 
 ### Monthly Cost Estimate
 
 These examples assume OpenAI Platform API-key billing (GA Realtime, metered per
-audio minute). ChatGPT OAuth subscription billing is no longer available — that
-auth path was retired when OpenAI sunset the Realtime Beta API on 2026-06-03.
+audio minute).
 
 | Business Profile | Calls/Day | Avg Duration | Monthly Cost |
 |-----------------|-----------|-------------|-------------|
@@ -772,7 +752,7 @@ Before going live, verify:
 
 - [ ] `.env` file is not committed to version control
 - [ ] `.env` file permissions restrict access (e.g., `chmod 600 .env`)
-- [ ] OpenAI API key (`sk-...`) is set and has appropriate spending limits (ChatGPT/Codex OAuth is no longer a working Realtime auth path as of 2026-06-03)
+- [ ] OpenAI API key (`sk-...`) is set and has appropriate spending limits
 - [ ] LiveKit API credentials are kept secure
 - [ ] Config YAML files do not contain sensitive information beyond phone numbers
 - [ ] Message storage directory has appropriate filesystem permissions
@@ -781,3 +761,7 @@ Before going live, verify:
 - [ ] Firewall rules restrict access to only necessary ports
 - [ ] Log output does not contain sensitive caller information
 - [ ] SIP trunk credentials are stored securely (not in code or configs)
+
+---
+
+_Adapted from [kirklandsig/AIReceptionist](https://github.com/kirklandsig/AIReceptionist) (AGPL-3.0) at `af66c9f`; modified for the Go port._
