@@ -74,6 +74,7 @@ jobs:
       - name: Snapshot build for this runner (native linux/amd64)
         env:
           GORELEASER_PREINSTALLED: "1"
+          RELEASE_BUILD_SNAPSHOT: "1"
         run: |
           scripts/release-build.sh linux amd64
           export RELEASE_CGO_ENABLED=0 GORELEASER_TARGETS=linux/amd64
@@ -95,9 +96,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
       - name: Build image (no push)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: Dockerfile
@@ -112,3 +113,64 @@ jobs:
           docker run --rm ai-receptionist-go:ci version
           docker run --rm ai-receptionist-go:ci demo
           test "$(docker run --rm --entrypoint id ai-receptionist-go:ci -u)" = "10001"
+
+  macos-release-build:
+    name: macOS release build
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      GORELEASER_PREINSTALLED: "1"
+    defaults:
+      run:
+        shell: /bin/bash -e -o pipefail {0}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install audio libraries (cgo)
+        run: brew install pkgconf opus opusfile libsoxr
+      - name: Install GoReleaser
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: ${{ env.GORELEASER_VERSION }}
+          install-only: true
+      - name: Snapshot build with macOS bash
+        run: |
+          echo "/bin/bash version: $BASH_VERSION"
+          # Work in a clone so the tests do not depend on, or change, existing tags.
+          git clone --quiet --no-tags . "$RUNNER_TEMP/snapshot"
+          cd "$RUNNER_TEMP/snapshot"
+          if git describe --tags --abbrev=0 >/dev/null 2>&1; then
+            echo "expected no reachable tags for the snapshot test" >&2
+            exit 1
+          fi
+          /bin/bash scripts/release-build.sh darwin arm64
+          ./prebuilt/darwin_arm64/aireceptionist version
+          go version -m prebuilt/darwin_arm64/aireceptionist > "$RUNNER_TEMP/buildinfo"
+          grep 'CGO_ENABLED=1' "$RUNNER_TEMP/buildinfo"
+      - name: Tagged build with macOS bash
+        run: |
+          git clone --quiet --no-tags . "$RUNNER_TEMP/tagged"
+          cd "$RUNNER_TEMP/tagged"
+          # A tag in this temporary clone makes the script use its empty-array path.
+          git tag v0.0.1
+          /bin/bash scripts/release-build.sh darwin arm64
+          ./prebuilt/darwin_arm64/aireceptionist version > "$RUNNER_TEMP/version" 2>&1
+          cat "$RUNNER_TEMP/version"
+          grep 'aireceptionist 0.0.1' "$RUNNER_TEMP/version"
+          go version -m prebuilt/darwin_arm64/aireceptionist > "$RUNNER_TEMP/buildinfo"
+          grep 'CGO_ENABLED=1' "$RUNNER_TEMP/buildinfo"
+      - name: Check hooks and formatting script
+        run: |
+          /bin/bash scripts/check-gofmt.sh
+          cd "$RUNNER_TEMP/snapshot"
+          export GORELEASER_TARGETS=darwin/arm64
+          /bin/bash scripts/release-hooks.sh pre darwin arm64
+          hook_bin="$RUNNER_TEMP/hook-binary"
+          : > "$hook_bin"
+          /bin/bash scripts/release-hooks.sh post "$hook_bin" darwin arm64
+          cmp prebuilt/darwin_arm64/aireceptionist "$hook_bin"
+          /bin/bash scripts/release-hooks.sh pre linux amd64
