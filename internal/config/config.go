@@ -427,6 +427,7 @@ func (m ModelCheckConfig) AutoReplaceEnabled() bool { return m.AutoReplace == ni
 type BusinessConfig struct {
 	Business          BusinessInfo       `yaml:"business"`
 	Voice             VoiceConfig        `yaml:"voice"`
+	LLM               *LLMConfig         `yaml:"llm"`
 	Languages         LanguagesConfig    `yaml:"languages"`
 	Greeting          string             `yaml:"greeting"`
 	Personality       string             `yaml:"personality"`

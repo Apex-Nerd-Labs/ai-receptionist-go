@@ -202,6 +202,23 @@ Daily model check (schedule with cron or a timer):
 
 Google Calendar ([setup guide](docs/google-calendar-setup.md)): service-account JSON and stored OAuth refresh-token files are supported. To create an OAuth token, save a Desktop-app OAuth client JSON as `secrets/<business>/google-calendar-oauth-client.json` and run `./bin/aireceptionist booking setup <business>` (add `--no-browser` to only print the URL). It writes `secrets/<business>/google-calendar-oauth.json` with mode 0600.
 
+## Generic LLM endpoints (OpenAI-compatible & Anthropic-compatible)
+
+By default, live calls use the **OpenAI Realtime** speech-to-speech API (`llm.provider: realtime`). You can also point the receptionist at any **OpenAI-compatible** Chat Completions server (OpenRouter, Ollama, vLLM, LM Studio, Groq, Together) or **Anthropic-compatible** Messages API server via a cascaded **STT -> LLM -> TTS** pipeline:
+
+- Example business configs: `configs/businesses/example-llm-openrouter.yaml`, `configs/businesses/example-llm-ollama.yaml`, `configs/businesses/example-llm-anthropic.yaml`
+- Smoke-test any endpoint (streams the reply and reports TTFT, total latency, and token usage):
+
+```bash
+# Local Ollama (no API key required)
+aireceptionist llm test --provider openai --base-url http://localhost:11434/v1 --model llama3.2
+
+# Anthropic with tool-calling check
+aireceptionist llm test --business example-llm-anthropic --tools
+```
+
+See [docs/configuration-reference.md](docs/configuration-reference.md#llm) for all `llm.*` keys, Viper/env precedence, and cascaded STT/TTS settings.
+
 ## LiveKit integration test (optional)
 
 Needs a local dev server (release binary from github.com/livekit/livekit):

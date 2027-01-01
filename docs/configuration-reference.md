@@ -415,6 +415,34 @@ for the full vocabulary.
 
 ---
 
+### llm
+
+Optional section selecting the LLM provider. When omitted or set to `provider: realtime`, live calls use the default OpenAI Realtime speech-to-speech pipeline (`voice.*`).
+
+When `provider` is `openai` (any OpenAI-compatible Chat Completions endpoint such as OpenRouter, Ollama, vLLM, LM Studio, Groq, or Together) or `anthropic` (Anthropic Messages API or compatible endpoint), live calls run through the cascaded **STT -> LLM -> TTS** pipeline (`internal/cascade`) that streams tokens sentence-by-sentence to TTS, supports caller barge-in via context cancellation, and maps all receptionist tools (`internal/session/tools.go`) to both wire formats.
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `provider` | string | `"realtime"` | `"realtime"`, `"openai"`, or `"anthropic"`. |
+| `base_url` | string | provider default | Custom `http://` or `https://` endpoint base URL (e.g. `https://openrouter.ai/api/v1`, `http://localhost:11434/v1`, `https://api.anthropic.com`). |
+| `model` | string | required for `openai`/`anthropic` | Model identifier passed to the endpoint. |
+| `api_key_env` | string | `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | Environment variable name holding the API key. Optional for unauthenticated local servers (Ollama, LM Studio). |
+| `api_key_file` | string | `""` | Path to a file holding the API key (e.g. `secrets/anthropic.key`). Takes precedence over `api_key_env`. Keys are never logged and are redacted in error messages. |
+| `timeout_seconds` | float | `60` | Per-request timeout in seconds. |
+| `max_tokens` | int | `1024` (Anthropic) / unset (OpenAI) | Maximum output tokens. Anthropic requires `max_tokens`; if omitted, `1024` is sent automatically. |
+| `temperature` | float | unset | Sampling temperature (`0..2` for OpenAI, `0..1` for Anthropic). |
+| `max_retries` | int | `2` | Retries with exponential backoff on HTTP 429 and 5xx responses (honors `Retry-After`). |
+| `headers` | map[string]string | `{}` | Optional extra HTTP headers (e.g. `HTTP-Referer` and `X-Title` for OpenRouter). |
+| `stt` | object | OpenAI Whisper | OpenAI-compatible `/audio/transcriptions` endpoint (`base_url`, `model`, `api_key_env`, `api_key_file`, `timeout_seconds`) used in cascaded mode. |
+| `tts` | object | OpenAI TTS | OpenAI-compatible `/audio/speech` endpoint (`base_url`, `model`, `voice`, `api_key_env`, `api_key_file`, `timeout_seconds`) requesting 24 kHz PCM16 streaming output in cascaded mode. |
+
+Settings can also be provided at the app level in `aireceptionist.yaml` (`llm.*`), via `AIRECEPTIONIST_LLM_*` environment variables, or via `aireceptionist llm test` flags. Precedence (highest first): **CLI flags > environment / `.env` > per-business YAML `llm:` > `aireceptionist.yaml` > defaults**.
+
+Ready-to-use business examples:
+- `configs/businesses/example-llm-openrouter.yaml`
+- `configs/businesses/example-llm-ollama.yaml`
+- `configs/businesses/example-llm-anthropic.yaml`
+
 ### languages
 
 Optional. Multi-language hint for the receptionist. The agent auto-detects
