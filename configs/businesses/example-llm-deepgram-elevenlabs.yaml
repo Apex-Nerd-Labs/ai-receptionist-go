@@ -1,0 +1,70 @@
+business:
+  name: "Summit Dental (Deepgram + ElevenLabs Example)"
+  type: "dental office"
+  timezone: "America/Denver"
+
+voice:
+  voice_id: "alloy"
+  model: "gpt-realtime-2.1"
+
+# Anthropic Messages API + Deepgram Nova-3 streaming STT + ElevenLabs Flash v2.5 streaming TTS.
+# Set ANTHROPIC_API_KEY, DEEPGRAM_API_KEY, and ELEVENLABS_API_KEY (or use api_key_file under secrets/).
+llm:
+  provider: "anthropic"
+  base_url: "https://api.anthropic.com"
+  model: "claude-sonnet-4-5"
+  api_key_env: "ANTHROPIC_API_KEY"
+  timeout_seconds: 60
+  max_tokens: 1024
+  temperature: 0.4
+  stt:
+    provider: "deepgram"
+    model: "nova-3"
+    language: "en"
+    sample_rate: 24000
+    endpointing_ms: 300
+    utterance_end_ms: 1000
+    api_key_env: "DEEPGRAM_API_KEY"
+  tts:
+    provider: "elevenlabs"
+    model: "eleven_flash_v2_5"
+    voice: "21m00Tcm4TlvDq8ikWAM" # Replace with your ElevenLabs voice_id
+    sample_rate: 24000
+    api_key_env: "ELEVENLABS_API_KEY"
+
+languages:
+  primary: "en"
+  allowed: ["en"]
+
+greeting: "Thank you for calling Summit Dental. How can I help you today?"
+
+personality: |
+  You are a warm, concise, and professional dental front-desk receptionist.
+
+hours:
+  monday:    { open: "08:00", close: "17:00" }
+  tuesday:   { open: "08:00", close: "17:00" }
+  wednesday: { open: "08:00", close: "17:00" }
+  thursday:  { open: "08:00", close: "17:00" }
+  friday:    { open: "08:00", close: "15:00" }
+  saturday:  closed
+  sunday:    closed
+
+after_hours_message: "We are currently closed. Please leave a message and we will return your call on the next business day."
+
+routing:
+  - name: "Front Desk"
+    number: "+15550101001"
+    description: "General inquiries and scheduling"
+
+faqs:
+  - question: "Do you accept new patients?"
+    answer: "Yes, we welcome new patients of all ages."
+
+messages:
+  channels:
+    - type: "file"
+      file_path: "runtime/messages"
+
+sip:
+  transfer_uri_template: "tel:{number}"

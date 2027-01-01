@@ -11,6 +11,8 @@ func TestExampleLLMConfigsLoad(t *testing.T) {
 		"example-llm-openrouter.yaml",
 		"example-llm-ollama.yaml",
 		"example-llm-anthropic.yaml",
+		"example-llm-deepgram-elevenlabs.yaml",
+		"example-llm-deepgram-cartesia.yaml",
 	} {
 		cfg, err := Load(filepath.Join("..", "..", "configs", "businesses", name))
 		if err != nil {
@@ -90,7 +92,7 @@ sip:
 		{
 			name:    "bad stt url",
 			section: "llm:\n  provider: openai\n  model: llama3.2\n  stt:\n    base_url: not-a-url\n",
-			wantErr: "llm.stt.base_url must be a valid http:// or https:// URL",
+			wantErr: "llm.stt.base_url must be a valid http(s):// or ws(s):// URL",
 		},
 		{
 			name:    "valid local ollama without api key",
@@ -112,5 +114,69 @@ sip:
 				t.Fatalf("err = %v, want substring %q", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestSpeechProviderValidation(t *testing.T) {
+	mk := func(speech string) []byte {
+		return []byte(`business:
+  name: "Test"
+  type: "office"
+  timezone: "America/Denver"
+voice:
+  voice_id: "alloy"
+  model: "gpt-realtime"
+llm:
+  provider: anthropic
+  model: claude-sonnet-4-5
+` + speech + `
+languages:
+  primary: "en"
+  allowed: ["en"]
+greeting: "Hello"
+personality: "Helpful"
+hours:
+  monday: { open: "09:00", close: "17:00" }
+  tuesday: closed
+  wednesday: closed
+  thursday: closed
+  friday: closed
+  saturday: closed
+  sunday: closed
+after_hours_message: "Closed"
+routing:
+  - name: "Desk"
+    number: "+15550101001"
+    description: "Desk"
+messages:
+  channels:
+    - type: "file"
+      file_path: "runtime/messages"
+sip:
+  transfer_uri_template: "tel:{number}"
+`)
+	}
+
+	if _, err := Parse(mk("  stt:\n    provider: bogus\n")); err == nil || !strings.Contains(err.Error(), "llm.stt.provider must be openai or deepgram") {
+		t.Fatalf("expected bad stt provider error, got %v", err)
+	}
+	if _, err := Parse(mk("  tts:\n    provider: bogus\n")); err == nil || !strings.Contains(err.Error(), "llm.tts.provider must be openai, elevenlabs, or cartesia") {
+		t.Fatalf("expected bad tts provider error, got %v", err)
+	}
+	if _, err := Parse(mk("  stt:\n    provider: deepgram\n    base_url: wss://api.deepgram.com\n    endpointing_ms: -1\n")); err == nil || !strings.Contains(err.Error(), "llm.stt.endpointing_ms") {
+		t.Fatalf("expected negative endpointing_ms error, got %v", err)
+	}
+	cfg, err := Parse(mk("  stt:\n    provider: deepgram\n    base_url: wss://api.deepgram.com\n  tts:\n    provider: elevenlabs\n    base_url: wss://api.elevenlabs.io\n"))
+	if err != nil {
+		t.Fatalf("expected valid deepgram+elevenlabs config, got %v", err)
+	}
+	var sawVoiceWarn bool
+	for _, w := range cfg.Warnings {
+		if strings.Contains(w, "llm.tts.voice") {
+			sawVoiceWarn = true
+		}
+	}
+	if !sawVoiceWarn {
+		t.Errorf("expected warning for missing elevenlabs voice_id, warnings=%v", cfg.Warnings)
 	}
 }

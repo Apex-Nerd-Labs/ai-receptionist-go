@@ -443,6 +443,36 @@ Ready-to-use business examples:
 - `configs/businesses/example-llm-ollama.yaml`
 - `configs/businesses/example-llm-anthropic.yaml`
 
+#### Native speech adapters (`llm.stt` & `llm.tts`)
+
+In cascaded mode (`llm.provider: openai` or `anthropic`), `llm.stt` and `llm.tts` default to OpenAI-compatible HTTP endpoints (`provider: openai`). You can switch either side independently to native low-latency streaming WebSocket adapters:
+
+- **STT (`llm.stt.provider`):** `openai` (default, HTTP `/audio/transcriptions` with local energy VAD) or `deepgram` (streaming WebSocket `wss://api.deepgram.com/v1/listen`, default model `nova-3`, native `SpeechStarted` / `endpointing` / `UtteranceEnd` turn detection with automatic fallback to energy VAD if the stream cannot open).
+- **TTS (`llm.tts.provider`):** `openai` (default, HTTP `/audio/speech`), `elevenlabs` (WebSocket stream-input `/v1/text-to-speech/{voice_id}/stream-input`, default model `eleven_flash_v2_5`, `pcm_24000`), or `cartesia` (WebSocket `wss://api.cartesia.ai/tts/websocket`, default model `sonic-3.6`, `Cartesia-Version: 2026-08-14`, `pcm_s16le` @ 24 kHz with `context_id` cancel on barge-in).
+
+Additional `llm.stt` / `llm.tts` keys: `provider`, `language`, `sample_rate` (default `24000`; resampled automatically if another rate is configured), `endpointing_ms` (Deepgram, default `300`), `utterance_end_ms` (Deepgram, default `1000`), and `api_version` (Cartesia `Cartesia-Version` header, default `2026-08-14`).
+
+Ready-to-use speech adapter examples:
+- `configs/businesses/example-llm-deepgram-elevenlabs.yaml`
+- `configs/businesses/example-llm-deepgram-cartesia.yaml`
+
+Test adapters directly from the CLI (never prints API keys):
+```bash
+aireceptionist stt test --provider deepgram --file in.wav
+aireceptionist tts test --provider elevenlabs --voice YOUR_VOICE_ID --text "Hello!" --out sample.wav
+aireceptionist tts test --provider cartesia --voice YOUR_VOICE_ID --text "Hello!" --out sample.wav
+```
+
+#### Speech provider cost & latency comparison (checked 2027-01-01)
+
+| Provider & Role | Default Model | Published Pricing | Published Latency | Source |
+|-----------------|---------------|-------------------|-------------------|--------|
+| **OpenAI STT** | `whisper-1` | $0.006 / min | Not published | [OpenAI Pricing](https://openai.com/api/pricing) |
+| **Deepgram STT** | `nova-3` (streaming) | $0.0048 / min monolingual, $0.0058 / min multilingual (Pay-as-you-go); lower on Growth | Not published on pricing page (sub-300 ms typical streaming endpointing) | [Deepgram Pricing](https://deepgram.com/pricing), [Live Audio Docs](https://developers.deepgram.com/reference/listen-live) |
+| **OpenAI TTS** | `tts-1` | $15 / 1M chars ($0.015 / 1K chars) | Not published | [OpenAI Pricing](https://openai.com/api/pricing) |
+| **ElevenLabs TTS** | `eleven_flash_v2_5` | $0.04 / 1K chars (Turbo/Flash tier) to $0.08 / 1K chars (standard API tier) | ~75-100 ms model latency (Flash/Turbo); ~280 ms standard | [ElevenLabs API Pricing](https://elevenlabs.io/pricing/api), [WebSocket Docs](https://elevenlabs.io/docs/developers/websockets) |
+| **Cartesia TTS** | `sonic-3.6` | Credit-based plans: $0.0375 / min (Pro $5/mo) down to $0.0280 / min (Scale $299/mo) at ~750 credits/min | Not published on pricing page (ultra-low-latency WebSocket streaming) | [Cartesia Pricing](https://www.cartesia.ai/pricing), [Sonic Guide](https://www.cartesia.ai/learn/cartesia-sonic), [WebSocket Docs](https://docs.cartesia.ai/api-reference/tts/websocket) |
+
 ### languages
 
 Optional. Multi-language hint for the receptionist. The agent auto-detects

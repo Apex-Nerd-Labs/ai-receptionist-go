@@ -76,7 +76,7 @@ func newRootCmd() *cobra.Command {
 
 	root.AddCommand(newServeCmd(), newDemoCmd(), newConfigCmd(), newToolsCmd(), newRetentionCmd(),
 		newMessagesCmd(), newModelCheckCmd(), newBookingCmd(), newStopCmd(), newStatusCmd(), newServiceCmd(),
-		newLLMCmd(), newVersionCmd(), newHealthCmd())
+		newLLMCmd(), newSTTCmd(), newTTSCmd(), newVersionCmd(), newHealthCmd())
 	root.InitDefaultCompletionCmd()
 	return root
 }
