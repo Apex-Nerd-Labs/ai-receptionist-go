@@ -866,3 +866,19 @@ If you cannot resolve your issue using this guide:
 ---
 
 _Adapted from [kirklandsig/AIReceptionist](https://github.com/kirklandsig/AIReceptionist) (AGPL-3.0) at `af66c9f`; modified for the Go port._
+
+## Generic LLM endpoint issues
+
+### `aireceptionist llm test` fails with 404 or connection refused
+
+- Verify `llm.base_url` includes `/v1` for OpenAI-compatible servers (e.g. `http://localhost:11434/v1` for Ollama, `https://openrouter.ai/api/v1` for OpenRouter) and omits `/v1/messages` for Anthropic-compatible servers (e.g. `https://api.anthropic.com`).
+- When running inside Docker and pointing at a local Ollama/LM Studio server on the host, use `http://host.docker.internal:11434/v1` instead of `localhost`.
+
+### Missing API key or unexpected 401
+
+- Check whether `llm.api_key_file` (takes precedence) or `llm.api_key_env` is set. Local servers like Ollama and LM Studio work with both unset.
+- Run `aireceptionist config check` to verify the config parses and see warnings about missing env vars or key files.
+
+### Cascaded mode responds in `llm test` but has no voice on live calls
+
+- `llm test` exercises only the text LLM endpoint. Live calls with `llm.provider: openai` or `anthropic` also require working `llm.stt` and `llm.tts` endpoints (defaulting to OpenAI Whisper/TTS with `OPENAI_API_KEY`, or a local OpenAI-compatible speech server such as Speaches/LocalAI).

@@ -99,6 +99,27 @@ docker compose start aireceptionist
 
 The volume names use the Compose project name, `aireceptionist` by default (`docker volume ls`). Also back up `.env`, `configs/businesses` and `secrets` securely; they contain credentials.
 
+## Generic LLM environment variables
+
+By default the container uses OpenAI Realtime (`OPENAI_API_KEY`). To use an OpenAI-compatible or Anthropic-compatible endpoint instead, configure `llm:` in your business YAML or pass environment variables in `.env`:
+
+| Variable | Description |
+|----------|-------------|
+| `AIRECEPTIONIST_LLM_PROVIDER` | `realtime` (default), `openai`, or `anthropic` |
+| `AIRECEPTIONIST_LLM_BASE_URL` | Custom base URL (e.g. `https://openrouter.ai/api/v1`, `http://host.docker.internal:11434/v1`) |
+| `AIRECEPTIONIST_LLM_MODEL` | Model name |
+| `AIRECEPTIONIST_LLM_API_KEY_ENV` | Env var holding the API key (e.g. `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`) |
+| `AIRECEPTIONIST_LLM_API_KEY_FILE` | File inside the mounted `/app/secrets` directory (e.g. `/app/secrets/anthropic.key`) |
+| `AIRECEPTIONIST_LLM_TIMEOUT` | Request timeout in seconds |
+| `AIRECEPTIONIST_LLM_MAX_TOKENS` | Max output tokens |
+| `AIRECEPTIONIST_LLM_TEMPERATURE` | Sampling temperature |
+
+Smoke-test the configured endpoint inside the container:
+
+```bash
+docker compose run --rm aireceptionist llm test --business example-llm-anthropic --tools
+```
+
 ## Check configuration in the container
 
 ```bash

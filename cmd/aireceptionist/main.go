@@ -22,6 +22,7 @@ import (
 	"github.com/apex-nerd-labs/ai-receptionist-go/internal/emailtpl"
 	"github.com/apex-nerd-labs/ai-receptionist-go/internal/health"
 	"github.com/apex-nerd-labs/ai-receptionist-go/internal/livekit"
+	"github.com/apex-nerd-labs/ai-receptionist-go/internal/llm"
 	"github.com/apex-nerd-labs/ai-receptionist-go/internal/messaging"
 	"github.com/apex-nerd-labs/ai-receptionist-go/internal/modelcheck"
 	"github.com/apex-nerd-labs/ai-receptionist-go/internal/realtime"
@@ -289,28 +290,49 @@ func runServe(dir string) int {
 			}
 		}
 		deps := session.Deps{Config: cfg, Transport: rt, Dispatcher: buildDispatcher(cfg, sender), Sender: sender, Logger: log}
-		voiceKey := os.Getenv("OPENAI_API_KEY")
-		if a := cfg.Voice.Auth; a != nil && a.Type == "api_key" && a.Env != "" {
-			voiceKey = os.Getenv(a.Env)
-		} else if a != nil && a.Type == "oauth_static" {
-			if a.Token != "" {
-				voiceKey = a.Token
-			} else {
-				voiceKey = os.Getenv(a.TokenEnv)
-			}
+		resolvedLLM, llmErr := resolveLLMConfig(nil, cfg)
+		if llmErr != nil {
+			log.Error("llm config failed", "err", llmErr)
+			return llmErr
 		}
-		deps.Model = &realtime.OpenAIDialer{APIKey: voiceKey}
-		deps.ModelName = modelcheck.ActiveModel(cfg.Voice.Model, "")
+		var genericLLM llm.Provider
+		if provName := resolvedLLM.EffectiveProvider(); provName == llm.ProviderOpenAI || provName == llm.ProviderAnthropic {
+			dialer, prov, err := buildCascadedDialer(resolvedLLM, cfg.Voice.VoiceID)
+			if err != nil {
+				log.Error("cascaded llm init failed", "provider", provName, "err", err)
+				return err
+			}
+			genericLLM = prov
+			deps.Model = dialer
+			deps.ModelName = resolvedLLM.Model
+		} else {
+			voiceKey := os.Getenv("OPENAI_API_KEY")
+			if a := cfg.Voice.Auth; a != nil && a.Type == "api_key" && a.Env != "" {
+				voiceKey = os.Getenv(a.Env)
+			} else if a != nil && a.Type == "oauth_static" {
+				if a.Token != "" {
+					voiceKey = a.Token
+				} else {
+					voiceKey = os.Getenv(a.TokenEnv)
+				}
+			}
+			deps.Model = &realtime.OpenAIDialer{APIKey: voiceKey}
+			deps.ModelName = modelcheck.ActiveModel(cfg.Voice.Model, "")
+		}
 		if cfg.Recording != nil && cfg.Recording.Enabled {
 			deps.Recorder = &livekit.EgressRecorder{URL: url, APIKey: key, APISecret: secret, RoomName: job.RoomName, Config: *cfg.Recording}
 		}
 		if cfg.Email != nil && cfg.Email.Summary.IsEnabled() {
-			effort := ""
-			if cfg.Email.Summary.ReasoningEffort != nil {
-				effort = *cfg.Email.Summary.ReasoningEffort
+			if genericLLM != nil && os.Getenv(cfg.Email.Summary.APIKeyEnv) == "" {
+				deps.Summarizer = llm.NewSummarizer(genericLLM)
+			} else {
+				effort := ""
+				if cfg.Email.Summary.ReasoningEffort != nil {
+					effort = *cfg.Email.Summary.ReasoningEffort
+				}
+				deps.Summarizer = &email.OpenAISummarizer{APIKey: os.Getenv(cfg.Email.Summary.APIKeyEnv), Model: modelcheck.ActiveModel(cfg.Email.Summary.Model, ""),
+					ReasoningEffort: effort, Timeout: time.Duration(cfg.Email.Summary.TimeoutSeconds * float64(time.Second)), MaxChars: cfg.Email.Summary.MaxTranscriptChars}
 			}
-			deps.Summarizer = &email.OpenAISummarizer{APIKey: os.Getenv(cfg.Email.Summary.APIKeyEnv), Model: modelcheck.ActiveModel(cfg.Email.Summary.Model, ""),
-				ReasoningEffort: effort, Timeout: time.Duration(cfg.Email.Summary.TimeoutSeconds * float64(time.Second)), MaxChars: cfg.Email.Summary.MaxTranscriptChars}
 		}
 		if cfg.Calendar != nil && cfg.Calendar.Enabled {
 			cal, err := booking.NewGoogleClient(*cfg.Calendar, "", "")

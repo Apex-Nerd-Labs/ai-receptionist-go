@@ -1,0 +1,64 @@
+business:
+  name: "Summit Dental (Ollama Local Example)"
+  type: "dental office"
+  timezone: "America/Denver"
+
+voice:
+  voice_id: "alloy"
+  model: "gpt-realtime-2.1"
+
+# Local Ollama via OpenAI-compatible Chat Completions (no API key required).
+# Start Ollama locally and pull the model first: ollama pull llama3.2
+llm:
+  provider: "openai"
+  base_url: "http://localhost:11434/v1"
+  model: "llama3.2"
+  timeout_seconds: 120
+  max_tokens: 512
+  temperature: 0.3
+  max_retries: 1
+  # Optional: point stt/tts at a local OpenAI-compatible speech server (e.g. Speaches / LocalAI).
+  stt:
+    base_url: "http://localhost:8000/v1"
+    model: "whisper-1"
+  tts:
+    base_url: "http://localhost:8000/v1"
+    model: "tts-1"
+    voice: "alloy"
+
+languages:
+  primary: "en"
+  allowed: ["en"]
+
+greeting: "Thank you for calling Summit Dental (Ollama Local Example). How can I help you today?"
+
+personality: |
+  You are a warm, concise, and professional dental front-desk receptionist.
+
+hours:
+  monday:    { open: "08:00", close: "17:00" }
+  tuesday:   { open: "08:00", close: "17:00" }
+  wednesday: { open: "08:00", close: "17:00" }
+  thursday:  { open: "08:00", close: "17:00" }
+  friday:    { open: "08:00", close: "15:00" }
+  saturday:  closed
+  sunday:    closed
+
+after_hours_message: "We are currently closed. Please leave a message and we will return your call on the next business day."
+
+routing:
+  - name: "Front Desk"
+    number: "+15550101001"
+    description: "General inquiries and scheduling"
+
+faqs:
+  - question: "Do you accept new patients?"
+    answer: "Yes, we welcome new patients of all ages."
+
+messages:
+  channels:
+    - type: "file"
+      file_path: "runtime/messages"
+
+sip:
+  transfer_uri_template: "tel:{number}"

@@ -401,6 +401,9 @@ func (c *BusinessConfig) Validate() error {
 	if c.Email != nil && c.Email.Triggers.OnBooking && (c.Calendar == nil || !c.Calendar.Enabled) {
 		return cerr("email.triggers.on_booking is true but calendar is not enabled. Enable calendar or disable the on_booking trigger.")
 	}
+	if err := c.validateLLM(); err != nil {
+		return err
+	}
 	if !strings.Contains(c.Sip.TransferURITemplate, "{number}") {
 		return cerr("sip.transfer_uri_template must contain {number}")
 	}

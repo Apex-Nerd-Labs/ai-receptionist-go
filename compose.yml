@@ -13,6 +13,12 @@ services:
     env_file:
       - path: .env
         required: false
+    # Optional generic LLM overrides (or set them in .env / per-business YAML):
+    # environment:
+    #   AIRECEPTIONIST_LLM_PROVIDER: "openai"       # realtime | openai | anthropic
+    #   AIRECEPTIONIST_LLM_BASE_URL: "https://openrouter.ai/api/v1"
+    #   AIRECEPTIONIST_LLM_MODEL: "anthropic/claude-3.5-sonnet"
+    #   AIRECEPTIONIST_LLM_API_KEY_ENV: "OPENROUTER_API_KEY"
     command: ["serve"]
     volumes:
       - ./configs/businesses:/app/configs/businesses:ro

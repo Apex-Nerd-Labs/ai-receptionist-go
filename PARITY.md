@@ -39,3 +39,7 @@ Not verified: real phone calls, real audio quality, and real OpenAI, Google, Res
 ## Real-server verification (2026-12-30)
 
 `internal/livekit/integration_test.go` runs against a real `livekit-server --dev` v1.14.1 on localhost and passes: worker registers, an explicit dispatch for the agent name is assigned, the agent joins as an AGENT participant, caller and agent audio flow in both directions, a DTMF data packet reaches the agent, caller disconnect ends the call, hangup/room deletion removes the room, and the job stays active until the handler returns.
+
+## Extensions beyond upstream 0.3.0
+
+- **Generic LLM providers (`internal/llm`, `internal/cascade`, `aireceptionist llm test`)**: In addition to the default OpenAI Realtime speech-to-speech path, businesses can select any OpenAI-compatible Chat Completions endpoint (OpenRouter, Ollama, vLLM, LM Studio, Groq, Together) or Anthropic-compatible Messages API endpoint via a cascaded STT -> LLM -> TTS pipeline. Realtime-only features (native speech-to-speech prosody, server-side audio truncation) remain exclusive to `llm.provider: realtime`; cascaded mode uses local energy VAD, sentence-streamed TTS, and context cancellation on barge-in.
