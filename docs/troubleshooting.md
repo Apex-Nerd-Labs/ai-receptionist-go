@@ -882,3 +882,9 @@ _Adapted from [kirklandsig/AIReceptionist](https://github.com/kirklandsig/AIRece
 ### Cascaded mode responds in `llm test` but has no voice on live calls
 
 - `llm test` exercises only the text LLM endpoint. Live calls with `llm.provider: openai` or `anthropic` also require working `llm.stt` and `llm.tts` endpoints (defaulting to OpenAI Whisper/TTS with `OPENAI_API_KEY`, or a local OpenAI-compatible speech server such as Speaches/LocalAI).
+
+### Native speech adapter issues (Deepgram / ElevenLabs / Cartesia)
+
+- **Deepgram dial fails with HTTP 401/400:** Verify `DEEPGRAM_API_KEY` (sent as `Authorization: Token <key>`) and that `llm.stt.language` is valid for `nova-3` (e.g. `en` or `multi`). If the WebSocket stream fails to open at call start while a batch fallback is available, the pipeline falls back to local energy VAD.
+- **ElevenLabs fails with missing voice or 401:** ElevenLabs requires a valid `voice_id` in `llm.tts.voice` (not an OpenAI voice name like `alloy`) and `ELEVENLABS_API_KEY` (sent as `xi-api-key`).
+- **Cartesia fails with 400/401:** Verify `CARTESIA_API_KEY` (`X-API-Key`), a valid Cartesia `voice_id`, a current model ID (e.g. `sonic-3.6` - Sonic 2 and Sonic Turbo were sunsetted), and `llm.tts.api_version` (default `2026-08-14`).

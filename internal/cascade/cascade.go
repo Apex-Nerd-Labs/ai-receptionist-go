@@ -27,6 +27,7 @@ const (
 type Dialer struct {
 	Provider      llm.Provider
 	STT           STT
+	StreamingSTT  StreamingSTT // optional: when set (or when STT implements StreamingSTT), replaces energy VAD
 	TTS           TTS
 	VADThreshold  float64
 	SilenceFrames int
@@ -48,7 +49,7 @@ func (d *Dialer) Dial(ctx context.Context, cfg realtime.SessionConfig) (realtime
 	if d.Provider == nil {
 		return nil, fmt.Errorf("cascade: llm provider is required")
 	}
-	if d.STT == nil {
+	if d.STT == nil && d.StreamingSTT == nil {
 		return nil, fmt.Errorf("cascade: stt is required")
 	}
 	if d.TTS == nil {
@@ -87,6 +88,27 @@ func (d *Dialer) Dial(ctx context.Context, cfg realtime.SessionConfig) (realtime
 		cancel:        cancel,
 		events:        make(chan realtime.Event, 128),
 	}
+	// Prefer native streaming STT (e.g. Deepgram) with endpointing/VAD events.
+	// Fall back to local energy VAD + batch STT when unavailable or if opening fails.
+	streamProvider := d.StreamingSTT
+	if streamProvider == nil {
+		if sp, ok := d.STT.(StreamingSTT); ok {
+			streamProvider = sp
+		}
+	}
+	if streamProvider != nil {
+		if st, err := streamProvider.OpenStream(sctx); err == nil {
+			s.sttStream = st
+			s.wg.Add(1)
+			go func() {
+				defer s.wg.Done()
+				s.readSTTStream(st)
+			}()
+		} else if d.STT == nil {
+			cancel()
+			return nil, err
+		}
+	}
 	return s, nil
 }
 
@@ -94,6 +116,7 @@ func (d *Dialer) Dial(ctx context.Context, cfg realtime.SessionConfig) (realtime
 type Session struct {
 	provider      llm.Provider
 	stt           STT
+	sttStream     StreamingSTTSession
 	tts           TTS
 	system        string
 	voice         string
@@ -146,6 +169,9 @@ func (s *Session) SendAudio(ctx context.Context, pcm []byte) error {
 	}
 	if len(pcm) < 2 {
 		return nil
+	}
+	if s.sttStream != nil {
+		return s.sttStream.SendAudio(ctx, pcm)
 	}
 	rms := pcm16RMS(pcm)
 
@@ -297,6 +323,9 @@ func (s *Session) Close() error {
 	s.closeOnce.Do(func() {
 		s.closed.Store(true)
 		s.cancelActiveTurn()
+		if s.sttStream != nil {
+			_ = s.sttStream.Close()
+		}
 		s.cancel()
 		s.wg.Wait()
 		close(s.events)
@@ -469,4 +498,56 @@ func pcm16RMS(pcm []byte) float64 {
 		sum += v * v
 	}
 	return math.Sqrt(sum / float64(n))
+}
+
+func (s *Session) readSTTStream(st StreamingSTTSession) {
+	var parts []string
+	flush := func() {
+		if len(parts) == 0 {
+			return
+		}
+		text := strings.TrimSpace(strings.Join(parts, " "))
+		parts = nil
+		if text == "" {
+			return
+		}
+		s.emit(realtime.Event{Type: realtime.EventSpeechStopped})
+		s.emit(realtime.Event{Type: realtime.EventUserTranscript, Text: text})
+		s.histMu.Lock()
+		s.history = append(s.history, llm.Message{Role: llm.RoleUser, Content: text})
+		s.histMu.Unlock()
+		s.startLLMTurn()
+	}
+
+	for ev := range st.Events() {
+		if s.ctx.Err() != nil {
+			return
+		}
+		switch ev.Type {
+		case STTEventSpeechStarted:
+			s.cancelActiveTurn()
+			s.emit(realtime.Event{Type: realtime.EventSpeechStarted})
+		case STTEventInterim:
+			s.turnMu.Lock()
+			speaking := s.speaking
+			s.turnMu.Unlock()
+			if speaking && strings.TrimSpace(ev.Text) != "" {
+				s.cancelActiveTurn()
+				s.emit(realtime.Event{Type: realtime.EventSpeechStarted})
+			}
+		case STTEventFinal:
+			if t := strings.TrimSpace(ev.Text); t != "" {
+				parts = append(parts, t)
+			}
+			if ev.SpeechFinal {
+				flush()
+			}
+		case STTEventUtteranceEnd:
+			flush()
+		case STTEventError:
+			if ev.Err != nil && s.ctx.Err() == nil {
+				s.emit(realtime.Event{Type: realtime.EventError, Err: ev.Err})
+			}
+		}
+	}
 }

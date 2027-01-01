@@ -290,3 +290,11 @@ func wrapWAV24kMono(pcm []byte) []byte {
 	copy(out[44:], pcm)
 	return out
 }
+
+func llmResolveKey(apiKey, apiKeyFile, apiKeyEnv string) (string, error) {
+	return llm.ResolveAPIKey(llm.Config{
+		APIKey:     apiKey,
+		APIKeyFile: apiKeyFile,
+		APIKeyEnv:  apiKeyEnv,
+	})
+}

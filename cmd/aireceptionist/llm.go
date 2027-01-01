@@ -220,36 +220,21 @@ func buildCascadedDialer(c config.LLMConfig, defaultVoice string) (*cascade.Dial
 	if err != nil {
 		return nil, nil, err
 	}
-	sttCfg := cascade.SpeechConfig{}
-	if c.STT != nil {
-		sttCfg = cascade.SpeechConfig{
-			BaseURL:    c.STT.BaseURL,
-			Model:      c.STT.Model,
-			APIKeyEnv:  c.STT.APIKeyEnv,
-			APIKeyFile: c.STT.APIKeyFile,
-			Timeout:    time.Duration(c.STT.TimeoutSeconds * float64(time.Second)),
-		}
+	var bcfg *config.BusinessConfig
+	bcfg = &config.BusinessConfig{LLM: &c}
+	sttCfg, err := resolveSTTConfig(nil, bcfg)
+	if err != nil {
+		return nil, nil, fmt.Errorf("cascade stt config: %w", err)
 	}
-	stt, err := cascade.NewOpenAISTT(sttCfg)
+	stt, err := buildSTTAdapter(sttCfg)
 	if err != nil {
 		return nil, nil, fmt.Errorf("cascade stt: %w", err)
 	}
-	ttsCfg := cascade.SpeechConfig{Voice: defaultVoice}
-	if c.TTS != nil {
-		voice := c.TTS.Voice
-		if voice == "" {
-			voice = defaultVoice
-		}
-		ttsCfg = cascade.SpeechConfig{
-			BaseURL:    c.TTS.BaseURL,
-			Model:      c.TTS.Model,
-			Voice:      voice,
-			APIKeyEnv:  c.TTS.APIKeyEnv,
-			APIKeyFile: c.TTS.APIKeyFile,
-			Timeout:    time.Duration(c.TTS.TimeoutSeconds * float64(time.Second)),
-		}
+	ttsCfg, err := resolveTTSConfig(nil, bcfg)
+	if err != nil {
+		return nil, nil, fmt.Errorf("cascade tts config: %w", err)
 	}
-	tts, err := cascade.NewOpenAITTS(ttsCfg)
+	tts, err := buildTTSAdapter(ttsCfg, defaultVoice)
 	if err != nil {
 		return nil, nil, fmt.Errorf("cascade tts: %w", err)
 	}

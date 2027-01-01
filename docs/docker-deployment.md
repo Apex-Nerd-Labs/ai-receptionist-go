@@ -114,10 +114,18 @@ By default the container uses OpenAI Realtime (`OPENAI_API_KEY`). To use an Open
 | `AIRECEPTIONIST_LLM_MAX_TOKENS` | Max output tokens |
 | `AIRECEPTIONIST_LLM_TEMPERATURE` | Sampling temperature |
 
-Smoke-test the configured endpoint inside the container:
+| `AIRECEPTIONIST_STT_PROVIDER` | `openai` (default) or `deepgram` |
+| `AIRECEPTIONIST_STT_MODEL` / `AIRECEPTIONIST_STT_LANGUAGE` | STT model (e.g. `nova-3`) and language code |
+| `AIRECEPTIONIST_TTS_PROVIDER` | `openai` (default), `elevenlabs`, or `cartesia` |
+| `AIRECEPTIONIST_TTS_MODEL` / `AIRECEPTIONIST_TTS_VOICE` | TTS model (e.g. `eleven_flash_v2_5`, `sonic-3.6`) and voice ID |
+| `DEEPGRAM_API_KEY` / `ELEVENLABS_API_KEY` / `CARTESIA_API_KEY` | Provider API keys (or mount files under `/app/secrets`) |
+
+Smoke-test the configured endpoints inside the container:
 
 ```bash
 docker compose run --rm aireceptionist llm test --business example-llm-anthropic --tools
+docker compose run --rm aireceptionist stt test --business example-llm-deepgram-cartesia --file /app/runtime/in.wav
+docker compose run --rm aireceptionist tts test --business example-llm-deepgram-cartesia --text "Hello!" --out /app/runtime/sample.wav
 ```
 
 ## Check configuration in the container
